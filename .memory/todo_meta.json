@@ -4,7 +4,7 @@
       "1": {
         "id": "1",
         "content": "Build N8N Workflow Video Analyzer App",
-        "details": "✅ INTELLIGENT PROMPT GENERATION: When no prompts found, app now analyzes video and generates context-aware AI agent prompts (8 workflow categories supported). Provides copyable prompt cards for OpenAI, AI Agent, and optimization tips. Live at: https://214gz7daprp2.space.minimax.io",
+        "details": "✅ ULTIMATE VERSION: Complete 10-section output combining workflow analysis, AI prompts, AND n8n JSON generation for direct import. Everything needed to recreate any n8n workflow from videos in one place. Live at: https://214gz7daprp2.space.minimax.io",
         "status": "completed",
         "priority": "high"
       },

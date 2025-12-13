@@ -443,8 +443,19 @@ ${transforms.length > 0 ? transforms.map(t => `• ${t}`).join('\n') : '• JSON
     output += generateContextAwarePrompts(workflowAnalysis, nodes);
   }
 
+  // Generate n8n workflow JSON
+  const workflowJson = generateN8nWorkflowJson(title, nodes, aiPrompts, workflowAnalysis);
+
   output += `
-## 9. FINAL IMPLEMENTATION PROMPT
+## 9. N8N WORKFLOW JSON (DIRECT IMPORT)
+
+Copy this JSON and import directly into n8n (Settings → Import from JSON):
+
+\`\`\`json
+${JSON.stringify(workflowJson, null, 2)}
+\`\`\`
+
+## 10. QUICK START IMPLEMENTATION
 
 Copy this prompt to start building your n8n workflow:
 
@@ -1473,4 +1484,211 @@ function generateExtractedPromptsFormat(analysis: { purpose: string; category: s
   });
   
   return prompts;
+}
+
+
+function generateN8nWorkflowJson(title: string, nodes: object[], aiPrompts: Array<{nodeType: string, text: string}>, analysis: { purpose: string; category: string; inputType: string; outputType: string }): object {
+  const nodeNames = nodes.map((n: any) => n.name);
+  const workflowNodes: any[] = [];
+  const connections: any = {};
+  let nodeId = 1;
+  let xPos = 250;
+  
+  // Helper to create node
+  const createNode = (type: string, name: string, parameters: any = {}, position: [number, number]): any => {
+    const id = `node_${nodeId++}`;
+    return {
+      id,
+      name,
+      type,
+      typeVersion: 1,
+      position,
+      parameters
+    };
+  };
+  
+  // 1. Add Trigger Node
+  let triggerNode;
+  if (nodeNames.includes('Webhook')) {
+    triggerNode = createNode('n8n-nodes-base.webhook', 'Webhook Trigger', {
+      httpMethod: 'POST',
+      path: title.toLowerCase().replace(/[^a-z0-9]/g, '-').substring(0, 30),
+      responseMode: 'onReceived',
+      options: {}
+    }, [xPos, 300]);
+  } else if (nodeNames.includes('Schedule')) {
+    triggerNode = createNode('n8n-nodes-base.scheduleTrigger', 'Schedule Trigger', {
+      rule: { interval: [{ field: 'hours', hoursInterval: 1 }] }
+    }, [xPos, 300]);
+  } else {
+    triggerNode = createNode('n8n-nodes-base.manualTrigger', 'Manual Trigger', {}, [xPos, 300]);
+  }
+  workflowNodes.push(triggerNode);
+  xPos += 200;
+  
+  let prevNodeName = triggerNode.name;
+  
+  // 2. Add Set Node if detected
+  if (nodeNames.includes('Set')) {
+    const setNode = createNode('n8n-nodes-base.set', 'Set Data', {
+      mode: 'manual',
+      duplicateItem: false,
+      assignments: {
+        assignments: [
+          { id: 'field1', name: 'data', value: '={{ $json }}', type: 'string' }
+        ]
+      }
+    }, [xPos, 300]);
+    workflowNodes.push(setNode);
+    connections[prevNodeName] = { main: [[{ node: setNode.name, type: 'main', index: 0 }]] };
+    prevNodeName = setNode.name;
+    xPos += 200;
+  }
+  
+  // 3. Add IF Node if detected
+  if (nodeNames.includes('IF')) {
+    const ifNode = createNode('n8n-nodes-base.if', 'IF Condition', {
+      conditions: {
+        options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' },
+        conditions: [{ id: 'condition1', leftValue: '={{ $json.data }}', rightValue: '', operator: { type: 'string', operation: 'exists' } }],
+        combinator: 'and'
+      }
+    }, [xPos, 300]);
+    workflowNodes.push(ifNode);
+    connections[prevNodeName] = { main: [[{ node: ifNode.name, type: 'main', index: 0 }]] };
+    prevNodeName = ifNode.name;
+    xPos += 200;
+  }
+  
+  // 4. Add OpenAI Node if detected or AI prompts exist
+  if (nodeNames.includes('OpenAI') || aiPrompts.length > 0 || analysis.category !== 'general') {
+    const systemPrompt = aiPrompts.find(p => p.nodeType === 'OpenAI')?.text || 
+      getDefaultPromptForCategory(analysis.category, 'system');
+    const userPrompt = aiPrompts.find(p => p.nodeType === 'AI Agent')?.text ||
+      getDefaultPromptForCategory(analysis.category, 'user');
+    
+    const openaiNode = createNode('@n8n/n8n-nodes-langchain.openAi', 'OpenAI', {
+      resource: 'chat',
+      model: 'gpt-4o-mini',
+      messages: {
+        values: [
+          { type: 'system', content: systemPrompt },
+          { type: 'user', content: userPrompt + '\n\nInput: {{ $json }}' }
+        ]
+      },
+      options: { temperature: 0.7 }
+    }, [xPos, 300]);
+    workflowNodes.push(openaiNode);
+    connections[prevNodeName] = { main: [[{ node: openaiNode.name, type: 'main', index: 0 }]] };
+    prevNodeName = openaiNode.name;
+    xPos += 200;
+  }
+  
+  // 5. Add HTTP Request Node if detected
+  if (nodeNames.includes('HTTP Request')) {
+    const httpNode = createNode('n8n-nodes-base.httpRequest', 'HTTP Request', {
+      method: 'POST',
+      url: 'https://api.example.com/endpoint',
+      sendBody: true,
+      bodyParameters: { parameters: [{ name: 'data', value: '={{ $json }}' }] },
+      options: {}
+    }, [xPos, 300]);
+    workflowNodes.push(httpNode);
+    connections[prevNodeName] = { main: [[{ node: httpNode.name, type: 'main', index: 0 }]] };
+    prevNodeName = httpNode.name;
+    xPos += 200;
+  }
+  
+  // 6. Add Integration nodes
+  const integrationNodes = ['Google Sheets', 'Slack', 'Email', 'Notion', 'Airtable', 'Discord', 'Telegram', 'Database'];
+  for (const integration of integrationNodes) {
+    if (nodeNames.includes(integration)) {
+      const integrationNode = createIntegrationNode(integration, [xPos, 300], nodeId++);
+      workflowNodes.push(integrationNode);
+      connections[prevNodeName] = { main: [[{ node: integrationNode.name, type: 'main', index: 0 }]] };
+      prevNodeName = integrationNode.name;
+      xPos += 200;
+    }
+  }
+  
+  return {
+    name: `n8n Workflow: ${title.substring(0, 50)}`,
+    nodes: workflowNodes,
+    connections,
+    active: false,
+    settings: { executionOrder: 'v1' },
+    versionId: '1',
+    meta: {
+      instanceId: 'generated-from-video-analyzer',
+      templateCredsSetupCompleted: false
+    },
+    tags: [{ name: 'video-generated' }, { name: analysis.category }]
+  };
+}
+
+function createIntegrationNode(type: string, position: [number, number], id: number): any {
+  const nodeTypes: { [key: string]: { type: string; params: any } } = {
+    'Google Sheets': { type: 'n8n-nodes-base.googleSheets', params: { operation: 'append', documentId: '', sheetName: 'Sheet1' } },
+    'Slack': { type: 'n8n-nodes-base.slack', params: { resource: 'message', operation: 'post', channel: '', text: '={{ $json }}' } },
+    'Email': { type: 'n8n-nodes-base.emailSend', params: { fromEmail: '', toEmail: '', subject: 'Workflow Output', text: '={{ $json }}' } },
+    'Notion': { type: 'n8n-nodes-base.notion', params: { resource: 'page', operation: 'create' } },
+    'Airtable': { type: 'n8n-nodes-base.airtable', params: { operation: 'append', application: '', table: '' } },
+    'Discord': { type: 'n8n-nodes-base.discord', params: { resource: 'message', operation: 'send', channelId: '' } },
+    'Telegram': { type: 'n8n-nodes-base.telegram', params: { resource: 'message', operation: 'sendMessage', chatId: '' } },
+    'Database': { type: 'n8n-nodes-base.postgres', params: { operation: 'insert', table: '', columns: '' } }
+  };
+  
+  const config = nodeTypes[type] || { type: 'n8n-nodes-base.noOp', params: {} };
+  return {
+    id: `node_${id}`,
+    name: type,
+    type: config.type,
+    typeVersion: 1,
+    position,
+    parameters: config.params
+  };
+}
+
+function getDefaultPromptForCategory(category: string, type: 'system' | 'user'): string {
+  const prompts: { [key: string]: { system: string; user: string } } = {
+    'content_creation': {
+      system: 'You are a viral content specialist. Create compelling, engaging content optimized for social media platforms.',
+      user: 'Analyze this content and create an optimized version with hooks, hashtags, and posting strategy.'
+    },
+    'lead_processing': {
+      system: 'You are an expert sales analyst. Qualify leads and provide actionable insights.',
+      user: 'Analyze this lead data and provide a qualification score (1-100) with reasoning and follow-up recommendations.'
+    },
+    'email_automation': {
+      system: 'You are an intelligent email assistant. Classify and process emails efficiently.',
+      user: 'Analyze this email and classify it. Extract key entities and suggest an appropriate response.'
+    },
+    'data_extraction': {
+      system: 'You are a data extraction specialist. Parse documents and extract structured information.',
+      user: 'Extract all structured information from this document. Return data in clean JSON format.'
+    },
+    'customer_support': {
+      system: 'You are a customer support AI. Analyze tickets and provide helpful responses.',
+      user: 'Analyze this support ticket. Classify the issue, assess urgency, and suggest a response.'
+    },
+    'scheduling': {
+      system: 'You are a meeting assistant. Extract and organize meeting information.',
+      user: 'Analyze this meeting content. Extract action items, decisions, and follow-ups.'
+    },
+    'research': {
+      system: 'You are a research analyst. Analyze content and provide comprehensive summaries.',
+      user: 'Analyze this content and generate a summary with key findings and recommendations.'
+    },
+    'ecommerce': {
+      system: 'You are an ecommerce specialist. Optimize product content and process orders.',
+      user: 'Process this ecommerce data. Generate optimized descriptions or validate order details.'
+    },
+    'general': {
+      system: 'You are an AI assistant for workflow automation. Process data accurately and efficiently.',
+      user: 'Process this input data and return well-structured results in JSON format.'
+    }
+  };
+  
+  const categoryPrompts = prompts[category] || prompts['general'];
+  return type === 'system' ? categoryPrompts.system : categoryPrompts.user;
 }
