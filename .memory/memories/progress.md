@@ -1,27 +1,28 @@
 # N8N Workflow Video Analyzer Progress
 
-## Status: FULLY ENHANCED & DEPLOYED ✓
-URL: https://sh6of5die3io.space.minimax.io
+## Status: ENHANCED WITH N8N NODE PROMPT EXTRACTION ✓
+URL: https://ibt6qv2hr4oe.space.minimax.io
 
-## Completed Enhancements:
-1. ✓ Added System and Agent Workflow section
+## Latest Enhancement (Dec 13, 2025):
+### N8N AI Node Prompt Extraction
+- Detects prompts configured in n8n nodes (OpenAI, Claude, AI Agent, etc.)
+- Pattern matching for: system messages, user prompts, node configurations
+- Extracts node parameters: temperature, model, max_tokens, top_p
+- Workflow purpose detection (Classification, Extraction, Generation, etc.)
+- n8n-ready optimized prompts with {{$json}} expressions
+- Separate sections for n8n node prompts vs general prompts
+- Enhanced UI with node type icons, quality scores, copy buttons
+
+## All Features:
+1. ✓ System and Agent Workflow section
 2. ✓ Clean output format (no preamble)
-3. ✓ Structured sections: Purpose, Agent Workflow, Triggers, Nodes, APIs, Auth, Transforms, Implementation Prompt
-4. ✓ **Agent Prompt Extraction & Optimization Feature**
-   - Detects prompts in transcripts using multiple patterns
-   - Extracts direct prompts, questions, instructions, system prompts, AI-specific patterns
-   - Quality scoring (0-100) based on specificity, structure, context, constraints
-   - Optimization suggestions with improvements
-   - Three enhanced versions: Clarity, Structured, Detailed
-   - Beautiful UI with expandable details
-   - Copy functionality for each prompt variant
-Implementation Details:
-- Database: Added extracted_prompts JSONB column
-- Edge Function: 6 new functions for prompt detection and optimization
-- Frontend: New section with quality scores, improvements, enhanced versions
-- Deployed: https://sh6of5die3io.space.minimax.io
+3. ✓ Structured sections: Purpose, Agent Workflow, Triggers, Nodes, APIs, Auth, Transforms
+4. ✓ N8N AI Node Prompt Detection (OpenAI, Claude, AI Agent, Text Classifier, etc.)
+5. ✓ Node parameter extraction (temperature, model, tokens)
+6. ✓ n8n-ready optimized prompts
+7. ✓ Quality scoring and optimization suggestions
 
 ## Key Design Notes
 - SPA, Modern Minimalism
-- Colors: primary-500=#0066FF, neutral-50=#FAFAFA
+- Colors: primary-500=#0066FF, warning=#F59E0B
 - Font: Inter + JetBrains Mono

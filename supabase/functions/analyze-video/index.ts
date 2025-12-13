@@ -620,35 +620,102 @@ function extractAndOptimizePrompts(transcript: string): any[] {
     return [];
   }
 
-  const prompts: any[] = [];
+  const result = {
+    n8n_node_prompts: [] as any[],
+    general_prompts: [] as any[]
+  };
   
-  // Prompt detection patterns
+  // N8N AI NODE PROMPT PATTERNS - detect prompts configured in n8n nodes
+  const n8nNodePatterns = [
+    // OpenAI Node patterns
+    { pattern: /(?:openai|gpt|chatgpt)\s*(?:node|block)?[^.]*(?:prompt|message|system)[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'OpenAI', field: 'prompt' },
+    { pattern: /(?:in the|into|paste|enter|type|write)\s+(?:the\s+)?(?:openai|gpt|chatgpt)\s+(?:node)?[^.]*["']([^"']{20,600})["']/gi, nodeType: 'OpenAI', field: 'prompt' },
+    { pattern: /(?:system message|system prompt)\s*(?:is|as|to)?[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'OpenAI', field: 'system_message' },
+    { pattern: /(?:user message|user prompt)\s*(?:is|as)?[:\s]+["']?([^"'\n]{20,600})["']?/gi, nodeType: 'OpenAI', field: 'user_message' },
+    
+    // Claude/Anthropic Node patterns
+    { pattern: /(?:claude|anthropic)\s*(?:node|block)?[^.]*(?:prompt|message)[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'Claude', field: 'prompt' },
+    { pattern: /(?:in the|into|paste|enter)\s+(?:the\s+)?(?:claude|anthropic)\s+(?:node)?[^.]*["']([^"']{20,600})["']/gi, nodeType: 'Claude', field: 'prompt' },
+    
+    // AI Agent Node patterns
+    { pattern: /(?:ai agent|langchain|agent)\s*(?:node)?[^.]*(?:prompt|instruction|system)[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'AI Agent', field: 'agent_prompt' },
+    { pattern: /(?:agent\s+)?(?:system\s+)?(?:instructions?|prompt)[:\s]+["']([^"']{30,800})["']/gi, nodeType: 'AI Agent', field: 'instructions' },
+    
+    // Text Classifier Node
+    { pattern: /(?:text\s+)?classifier\s*(?:node)?[^.]*(?:prompt|categories)[:\s]+["']?([^"'\n]{15,400})["']?/gi, nodeType: 'Text Classifier', field: 'classifier_prompt' },
+    
+    // Summarization Node
+    { pattern: /(?:summar(?:y|ize|ization))\s*(?:node)?[^.]*(?:prompt|instruction)[:\s]+["']?([^"'\n]{15,400})["']?/gi, nodeType: 'Summarization', field: 'summary_prompt' },
+    
+    // Code/Function Node with AI
+    { pattern: /(?:code|function)\s+(?:node)?[^.]*(?:ai|gpt|openai)[^.]*["']([^"']{20,600})["']/gi, nodeType: 'Code (AI)', field: 'code_prompt' },
+    
+    // Generic n8n node prompt configuration
+    { pattern: /(?:paste|enter|type|add|put|configure)\s+(?:this|the)?\s*(?:prompt|message|text)?\s*(?:into|in|to)?\s*(?:the)?\s*(?:node|field)?[:\s]+["']([^"']{25,700})["']/gi, nodeType: 'Generic', field: 'prompt' },
+    { pattern: /(?:the\s+)?(?:prompt|message)\s+(?:field|input|box)?\s*(?:should|will)?\s*(?:be|contain|say|read)[:\s]+["']([^"']{25,700})["']/gi, nodeType: 'Generic', field: 'prompt' },
+  ];
+
+  // N8N Node Parameter patterns
+  const n8nParamPatterns = [
+    { pattern: /(?:temperature|temp)\s*(?:is|to|at|=)?\s*([\d.]+)/gi, param: 'temperature' },
+    { pattern: /(?:model|using)\s*(?:is|=)?\s*(gpt-4|gpt-3\.5|claude-\d|text-davinci)/gi, param: 'model' },
+    { pattern: /(?:max\s*)?(?:tokens?)\s*(?:is|to|=)?\s*(\d+)/gi, param: 'max_tokens' },
+    { pattern: /(?:top[_\s]?p)\s*(?:is|to|=)?\s*([\d.]+)/gi, param: 'top_p' },
+  ];
+
+  const foundN8nPrompts = new Set<string>();
+  const foundParams: { [key: string]: string } = {};
+
+  // Extract n8n node prompts
+  n8nNodePatterns.forEach(({ pattern, nodeType, field }) => {
+    const matches = transcript.matchAll(pattern);
+    for (const match of matches) {
+      const extractedText = match[1]?.trim();
+      if (extractedText && extractedText.length >= 15) {
+        const normalized = extractedText.toLowerCase().substring(0, 100);
+        if (!foundN8nPrompts.has(normalized)) {
+          foundN8nPrompts.add(normalized);
+          result.n8n_node_prompts.push({
+            original: extractedText,
+            nodeType,
+            field,
+            context: extractContext(transcript, match.index || 0, 150),
+            workflowPurpose: detectPromptPurpose(extractedText, transcript),
+            optimized: optimizeN8nPrompt(extractedText, nodeType, field)
+          });
+        }
+      }
+    }
+  });
+
+  // Extract parameters
+  n8nParamPatterns.forEach(({ pattern, param }) => {
+    const match = transcript.match(pattern);
+    if (match) foundParams[param] = match[1];
+  });
+
+  // Attach detected params to node prompts
+  result.n8n_node_prompts.forEach(p => {
+    p.detectedParams = { ...foundParams };
+  });
+
+  // GENERAL PROMPT PATTERNS (fallback)
   const promptPatterns = [
-    // Direct prompt indicators
     { pattern: /(?:prompt|asking|tell|instruct|command|request)(?:ed|ing)?[:\s]+["']([^"']{20,500})["']/gi, type: 'direct' },
-    // Question-based prompts
-    { pattern: /(?:how to|can you|please|could you)\s+([^.?!]{20,200})[.?!]/gi, type: 'question' },
-    // Instruction formats
-    { pattern: /(?:create|build|generate|make|write|design|develop)\s+(?:a|an|the)?\s*([^.!?]{15,200})[.!?]/gi, type: 'instruction' },
-    // System prompt patterns
     { pattern: /(?:system prompt|system message|you are|act as)[\s:]+([^.!?]{20,300})[.!?]/gi, type: 'system' },
-    // AI-specific patterns
     { pattern: /(?:using|with|via)\s+(?:AI|GPT|chatgpt|claude|openai|llm|language model)[,\s]+([^.!?]{20,250})[.!?]/gi, type: 'ai_instruction' },
   ];
 
-  const foundPrompts = new Set<string>();
-
-  // Extract prompts using patterns
+  const foundGeneral = new Set<string>();
   promptPatterns.forEach(({ pattern, type }) => {
     const matches = transcript.matchAll(pattern);
     for (const match of matches) {
       const extractedText = match[1]?.trim();
       if (extractedText && extractedText.length >= 20 && extractedText.length <= 500) {
-        const normalized = extractedText.toLowerCase();
-        // Avoid duplicates
-        if (!foundPrompts.has(normalized)) {
-          foundPrompts.add(normalized);
-          prompts.push({
+        const normalized = extractedText.toLowerCase().substring(0, 100);
+        if (!foundGeneral.has(normalized) && !foundN8nPrompts.has(normalized)) {
+          foundGeneral.add(normalized);
+          result.general_prompts.push({
             original: extractedText,
             type,
             context: extractContext(transcript, match.index || 0),
@@ -659,24 +726,126 @@ function extractAndOptimizePrompts(transcript: string): any[] {
     }
   });
 
-  // Look for code blocks or quoted sections that might contain prompts
-  const codeBlockPattern = /```[\s\S]*?```|`([^`]{20,500})`/g;
-  const codeMatches = transcript.matchAll(codeBlockPattern);
-  for (const match of codeMatches) {
-    const text = match[1]?.trim();
-    if (text && text.length >= 20 && !foundPrompts.has(text.toLowerCase())) {
-      foundPrompts.add(text.toLowerCase());
-      prompts.push({
-        original: text,
-        type: 'code_block',
-        context: extractContext(transcript, match.index || 0),
-        optimized: optimizePrompt(text, 'code_block')
-      });
+  // Combine and return (n8n prompts first, then general)
+  return [
+    ...result.n8n_node_prompts.slice(0, 8),
+    ...result.general_prompts.slice(0, 5)
+  ];
+}
+
+function detectPromptPurpose(prompt: string, transcript: string): string {
+  const lower = prompt.toLowerCase();
+  const ctx = transcript.toLowerCase();
+  
+  if (lower.includes('classify') || lower.includes('categorize')) return 'Data Classification';
+  if (lower.includes('extract') || lower.includes('parse')) return 'Data Extraction';
+  if (lower.includes('summarize') || lower.includes('summary')) return 'Summarization';
+  if (lower.includes('translate') || lower.includes('translation')) return 'Translation';
+  if (lower.includes('generate') || lower.includes('create') || lower.includes('write')) return 'Content Generation';
+  if (lower.includes('respond') || lower.includes('reply') || lower.includes('answer')) return 'Response Generation';
+  if (lower.includes('analyze') || lower.includes('analysis')) return 'Analysis';
+  if (lower.includes('convert') || lower.includes('transform')) return 'Data Transformation';
+  if (ctx.includes('email') || ctx.includes('slack') || ctx.includes('message')) return 'Communication Processing';
+  if (ctx.includes('lead') || ctx.includes('customer') || ctx.includes('crm')) return 'CRM/Lead Processing';
+  return 'General AI Processing';
+}
+
+function optimizeN8nPrompt(prompt: string, nodeType: string, field: string): any {
+  const original = prompt.trim();
+  let optimized = original;
+  const suggestions: string[] = [];
+  
+  // Node-specific optimizations
+  if (nodeType === 'OpenAI' || nodeType === 'Claude') {
+    if (field === 'system_message') {
+      if (!optimized.match(/^you are|^as an?/i)) {
+        suggestions.push('Start system prompt with role definition (e.g., "You are...")');  
+      }
+      if (!optimized.match(/format|output|respond|return/i)) {
+        suggestions.push('Add output format specification');
+      }
+    }
+    if (!optimized.match(/{{|\$json|\$input/)) {
+      suggestions.push('Consider using n8n expressions for dynamic data (e.g., {{$json.field}})');
+    }
+  }
+  
+  if (nodeType === 'AI Agent') {
+    if (!optimized.match(/tool|function|action/i)) {
+      suggestions.push('Define available tools/actions for the agent');
+    }
+    if (!optimized.match(/step|process|workflow/i)) {
+      suggestions.push('Add step-by-step instructions for complex tasks');
     }
   }
 
-  // Limit to top 10 most relevant prompts
-  return prompts.slice(0, 10);
+  // General optimizations for n8n
+  if (optimized.length < 50) {
+    suggestions.push('Add more context and specific instructions');
+  }
+  if (!optimized.match(/json|structured|format/i)) {
+    suggestions.push('Consider specifying JSON output format for easier data handling in n8n');
+  }
+
+  return {
+    text: optimized,
+    improvements: suggestions.slice(0, 5),
+    quality_score: calculateN8nPromptQuality(optimized, nodeType),
+    word_count: optimized.split(/\s+/).length,
+    nodeType,
+    field,
+    n8n_optimized: generateN8nOptimizedPrompt(optimized, nodeType, field),
+    enhancements: generateN8nEnhancements(optimized, nodeType, field)
+  };
+}
+
+function calculateN8nPromptQuality(prompt: string, nodeType: string): number {
+  let score = 50;
+  const wordCount = prompt.split(/\s+/).length;
+  
+  // Length scoring
+  if (wordCount >= 30 && wordCount <= 150) score += 15;
+  else if (wordCount >= 15 && wordCount < 30) score += 10;
+  
+  // n8n specific features
+  if (prompt.match(/{{|\$json|\$input|\$node/)) score += 15; // Uses n8n expressions
+  if (prompt.match(/json|structured|format/i)) score += 10; // Output format
+  if (prompt.match(/step|first|1\.|then|next/i)) score += 10; // Structure
+  if (prompt.match(/you are|act as|role/i)) score += 10; // Role definition
+  if (prompt.match(/must|should|always|never/i)) score += 5; // Constraints
+  if (prompt.match(/example|such as|like/i)) score += 5; // Examples
+  
+  return Math.min(100, Math.max(0, score));
+}
+
+function generateN8nOptimizedPrompt(prompt: string, nodeType: string, field: string): string {
+  let enhanced = prompt.trim();
+  
+  if (nodeType === 'OpenAI' || nodeType === 'Claude') {
+    if (field === 'system_message' && !enhanced.match(/^you are/i)) {
+      enhanced = `You are an AI assistant. ${enhanced}`;
+    }
+    if (!enhanced.includes('{{')) {
+      enhanced += '\n\nInput data: {{$json}}';
+    }
+  }
+  
+  if (!enhanced.match(/respond|output|return|format/i)) {
+    enhanced += '\n\nRespond in valid JSON format.';
+  }
+  
+  return enhanced;
+}
+
+function generateN8nEnhancements(prompt: string, nodeType: string, field: string): any {
+  const clean = prompt.trim();
+  
+  return {
+    clarity_version: enhanceClarity(clean),
+    structured_version: `## ${nodeType} Node - ${field}\n\n${enhanceStructure(clean, 'instruction')}\n\n### n8n Integration\n- Use \$json to access input data\n- Output should be JSON for downstream nodes`,
+    n8n_ready_version: generateN8nOptimizedPrompt(clean, nodeType, field),
+    detailed_version: enhanceDetail(clean, 'instruction')
+  };
 }
 
 function extractContext(transcript: string, position: number, contextLength: number = 100): string {

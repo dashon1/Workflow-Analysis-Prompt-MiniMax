@@ -32,6 +32,11 @@ module.exports = {
 					900: '#171717',
 				},
 				success: '#10B981',
+				warning: {
+					DEFAULT: '#F59E0B',
+					500: '#F59E0B',
+					600: '#D97706',
+				},
 				error: '#EF4444',
 			},
 			fontFamily: {
