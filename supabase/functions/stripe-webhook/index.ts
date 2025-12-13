@@ -60,8 +60,8 @@ function getPriceId(invoice: any): string | undefined {
 // Handle cancel subscription changes
 async function handleSubscription(invoice: any, supabaseUrl: string, serviceRoleKey: string) {
     const isCanceling = invoice.cancel_at_period_end === true || invoice.status === 'canceled';
-    const subscriptions_table = 'n8n_subscriptions'
-    const plans_table = 'n8n_plans'
+    const subscriptions_table = 'video_subscriptions'
+    const plans_table = 'video_plans'
 
     // Use the helper function to get subscription ID safely
     const subscriptionId = getSubscriptionId(invoice);
@@ -94,8 +94,8 @@ async function handlePayment(invoice: any, supabaseUrl: string, serviceRoleKey: 
     if (!['subscription_cycle', 'subscription_create'].includes(invoice.billing_reason)) return;
 
     const customerId = invoice.customer;
-    const subscriptions_table = 'n8n_subscriptions'
-    const plans_table = 'n8n_plans'
+    const subscriptions_table = 'video_subscriptions'
+    const plans_table = 'video_plans'
 
     // Use helper functions to get data safely
     const subscriptionId = getSubscriptionId(invoice);
@@ -107,7 +107,7 @@ async function handlePayment(invoice: any, supabaseUrl: string, serviceRoleKey: 
     }
 
     // Query plans table to get plan_type by price_id
-    const planResponse = await fetch(`${supabaseUrl}/rest/v1/n8n_plans?price_id=eq.${priceId}&select=plan_type,monthly_limit`, {
+    const planResponse = await fetch(`${supabaseUrl}/rest/v1/video_plans?price_id=eq.${priceId}&select=plan_type,monthly_limit`, {
         headers: {
             'Authorization': `Bearer ${serviceRoleKey}`,
             'apikey': serviceRoleKey
@@ -166,65 +166,6 @@ async function handlePayment(invoice: any, supabaseUrl: string, serviceRoleKey: 
     });
     const rawText = await response.text();
     console.log("upsert data resp:", JSON.stringify(rawText));
-    
-    // Add credits to user's balance
-    if (userId && monthlyLimit > 0) {
-        // Get current balance
-        const balanceRes = await fetch(
-            `${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${userId}&select=balance,lifetime_credits`,
-            { headers: { 'Authorization': `Bearer ${serviceRoleKey}`, 'apikey': serviceRoleKey } }
-        );
-        
-        let currentBalance = 0;
-        let lifetimeCredits = 0;
-        if (balanceRes.ok) {
-            const balances = await balanceRes.json();
-            if (balances.length > 0) {
-                currentBalance = balances[0].balance || 0;
-                lifetimeCredits = balances[0].lifetime_credits || 0;
-            }
-        }
-        
-        const newBalance = currentBalance + monthlyLimit;
-        const newLifetime = lifetimeCredits + monthlyLimit;
-        
-        // Upsert credit balance
-        await fetch(`${supabaseUrl}/rest/v1/credit_balances`, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${serviceRoleKey}`,
-                'apikey': serviceRoleKey,
-                'Content-Type': 'application/json',
-                'Prefer': 'resolution=merge-duplicates'
-            },
-            body: JSON.stringify({
-                user_id: userId,
-                balance: newBalance,
-                lifetime_credits: newLifetime,
-                updated_at: new Date().toISOString()
-            })
-        });
-        
-        // Record transaction
-        await fetch(`${supabaseUrl}/rest/v1/credit_transactions`, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${serviceRoleKey}`,
-                'apikey': serviceRoleKey,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                user_id: userId,
-                amount: monthlyLimit,
-                type: 'subscription',
-                description: `${planType} plan - ${monthlyLimit} credits`,
-                reference_id: subscriptionId
-            })
-        });
-        
-        console.log(`Credits added: ${monthlyLimit} for user ${userId}`);
-    }
-    
-    console.log(`Payment processed - stripe_subscription_id: ${subscriptionId} Customer: ${customerId}, Plan: ${planType}`);
+    console.log(`Payment processed - stripe_subscription_id: ${subscriptionId} Customer: ${customerId}, Plan: ${planType}, Usage reset`);
 }
         

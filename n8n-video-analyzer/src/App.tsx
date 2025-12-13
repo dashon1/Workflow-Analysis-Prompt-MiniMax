@@ -3,10 +3,11 @@ import { User } from '@supabase/supabase-js';
 import { 
   supabase, analyzeVideo, getAnalysisHistory, deleteAnalysis, VideoAnalysis,
   signIn, signUp, signOut, getCurrentUser, checkCredits, useCredit, CreditInfo,
-  createCheckoutSession, adminGetStats, adminGetUsers, adminAdjustCredits, AdminStats, AdminUser
+  createCheckoutSession, openBillingPortal
 } from './lib/supabase';
+import AdminDashboard from './components/AdminDashboard';
 import { Loader2, Copy, Check, Trash2, Play, Clock, ExternalLink, Bot, TrendingUp, 
-  User as UserIcon, LogOut, CreditCard, Zap, Sparkles, X, ChevronRight, Shield, Users, BarChart3, Plus, Minus } from 'lucide-react';
+  User as UserIcon, LogOut, CreditCard, Zap, Sparkles, X, ChevronRight, Shield } from 'lucide-react';
 
 type View = 'home' | 'pricing' | 'dashboard' | 'admin';
 
@@ -19,11 +20,6 @@ function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [subscribeLoading, setSubscribeLoading] = useState<string | null>(null);
-  
-  // Admin state
-  const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
-  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
-  const [adjustModal, setAdjustModal] = useState<{ user: AdminUser; show: boolean } | null>(null);
   
   const [url, setUrl] = useState('');
   const [manualTranscript, setManualTranscript] = useState('');
@@ -55,20 +51,15 @@ function App() {
     }
   }, [user]);
 
-  useEffect(() => {
-    if (view === 'admin' && user) {
-      loadAdminData();
-    }
-  }, [view, user]);
-
   const handleUrlParams = () => {
     const params = new URLSearchParams(window.location.search);
     const subStatus = params.get('subscription');
-    if (subStatus === 'success') {
+    const topupStatus = params.get('topup');
+    if (subStatus === 'success' || topupStatus === 'success') {
       setView('dashboard');
       setTimeout(() => loadCredits(), 2000);
       window.history.replaceState({}, '', window.location.pathname);
-    } else if (subStatus === 'cancelled') {
+    } else if (subStatus === 'cancelled' || topupStatus === 'cancelled') {
       setView('pricing');
       window.history.replaceState({}, '', window.location.pathname);
     }
@@ -94,19 +85,6 @@ function App() {
       setHistory(data);
     } catch (e) {
       console.error('Failed to load history:', e);
-    }
-  };
-
-  const loadAdminData = async () => {
-    try {
-      const [stats, usersData] = await Promise.all([
-        adminGetStats(),
-        adminGetUsers()
-      ]);
-      setAdminStats(stats);
-      setAdminUsers(usersData.users);
-    } catch (e) {
-      console.error('Failed to load admin data:', e);
     }
   };
 
@@ -281,6 +259,9 @@ function App() {
                     <span className="text-sm font-medium text-primary-700">{credits.balance} credits</span>
                   </div>
                 )}
+                <button onClick={() => setView('admin')} className="p-2 hover:bg-neutral-100 rounded-lg" title="Admin Dashboard">
+                  <Shield className="w-5 h-5 text-neutral-600" />
+                </button>
                 <button onClick={() => setView('dashboard')} className="p-2 hover:bg-neutral-100 rounded-lg">
                   <UserIcon className="w-5 h-5 text-neutral-600" />
                 </button>
@@ -710,10 +691,20 @@ function App() {
               <div className="bg-white rounded-2xl p-6 shadow-card border border-neutral-200 mb-6">
                 <div className="flex items-center justify-between mb-6">
                   <h2 className="text-xl font-bold text-neutral-900">Credits</h2>
-                  <button onClick={() => setView('pricing')}
-                    className="px-4 py-2 bg-primary-500 text-white text-sm font-medium rounded-lg hover:bg-primary-600 flex items-center gap-2">
-                    <CreditCard className="w-4 h-4" />Get More Credits
-                  </button>
+                  <div className="flex gap-2">
+                    {credits?.hasActiveSubscription && (
+                      <button 
+                        onClick={() => openBillingPortal()}
+                        className="px-4 py-2 bg-neutral-100 text-neutral-700 text-sm font-medium rounded-lg hover:bg-neutral-200 flex items-center gap-2"
+                      >
+                        Manage Subscription
+                      </button>
+                    )}
+                    <button onClick={() => setView('pricing')}
+                      className="px-4 py-2 bg-primary-500 text-white text-sm font-medium rounded-lg hover:bg-primary-600 flex items-center gap-2">
+                      <CreditCard className="w-4 h-4" />Get More Credits
+                    </button>
+                  </div>
                 </div>
                 
                 <div className="grid grid-cols-3 gap-4">
@@ -760,163 +751,7 @@ function App() {
 
         {/* Admin View */}
         {view === 'admin' && user && (
-          <section className="pt-16 pb-24 px-4">
-            <div className="max-w-[1200px] mx-auto">
-              <div className="flex items-center gap-3 mb-8">
-                <Shield className="w-8 h-8 text-primary-500" />
-                <h1 className="text-3xl font-bold text-neutral-900">Admin Dashboard</h1>
-              </div>
-              
-              {/* Stats Cards */}
-              {adminStats && (
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-                  <div className="bg-white rounded-xl p-5 shadow-card border border-neutral-200">
-                    <div className="flex items-center gap-3 mb-2">
-                      <Users className="w-5 h-5 text-primary-500" />
-                      <span className="text-sm text-neutral-500">Total Users</span>
-                    </div>
-                    <div className="text-3xl font-bold text-neutral-900">{adminStats.totalUsers}</div>
-                  </div>
-                  <div className="bg-white rounded-xl p-5 shadow-card border border-neutral-200">
-                    <div className="flex items-center gap-3 mb-2">
-                      <BarChart3 className="w-5 h-5 text-primary-500" />
-                      <span className="text-sm text-neutral-500">Total Analyses</span>
-                    </div>
-                    <div className="text-3xl font-bold text-neutral-900">{adminStats.totalAnalyses}</div>
-                  </div>
-                  <div className="bg-white rounded-xl p-5 shadow-card border border-neutral-200">
-                    <div className="flex items-center gap-3 mb-2">
-                      <CreditCard className="w-5 h-5 text-success" />
-                      <span className="text-sm text-neutral-500">Active Subscriptions</span>
-                    </div>
-                    <div className="text-3xl font-bold text-neutral-900">{adminStats.activeSubscriptions}</div>
-                  </div>
-                  <div className="bg-white rounded-xl p-5 shadow-card border border-neutral-200">
-                    <div className="flex items-center gap-3 mb-2">
-                      <Zap className="w-5 h-5 text-warning" />
-                      <span className="text-sm text-neutral-500">Credits Issued</span>
-                    </div>
-                    <div className="text-3xl font-bold text-neutral-900">{adminStats.totalCreditsIssued}</div>
-                  </div>
-                </div>
-              )}
-              
-              {/* Users Table */}
-              <div className="bg-white rounded-xl shadow-card border border-neutral-200 overflow-hidden">
-                <div className="p-4 border-b border-neutral-200">
-                  <h2 className="text-lg font-bold text-neutral-900">User Management</h2>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead className="bg-neutral-50">
-                      <tr>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Email</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Balance</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Lifetime</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Joined</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-neutral-100">
-                      {adminUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-neutral-50">
-                          <td className="px-4 py-3 text-sm text-neutral-900">{u.email}</td>
-                          <td className="px-4 py-3 text-sm text-neutral-900">
-                            <span className="font-medium text-primary-600">
-                              {u.credit_balances?.[0]?.balance || 0}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-sm text-neutral-500">
-                            {u.credit_balances?.[0]?.lifetime_credits || 0}
-                          </td>
-                          <td className="px-4 py-3 text-sm text-neutral-500">
-                            {new Date(u.created_at).toLocaleDateString()}
-                          </td>
-                          <td className="px-4 py-3">
-                            <button
-                              onClick={() => setAdjustModal({ user: u, show: true })}
-                              className="px-3 py-1 bg-primary-50 text-primary-600 text-xs font-medium rounded hover:bg-primary-100"
-                            >
-                              Adjust Credits
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Credit Adjustment Modal */}
-        {adjustModal?.show && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-2xl p-6 w-full max-w-md">
-              <h3 className="text-xl font-bold text-neutral-900 mb-4">Adjust Credits</h3>
-              <p className="text-sm text-neutral-500 mb-4">User: {adjustModal.user.email}</p>
-              <form onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const amount = parseInt((form.elements.namedItem('amount') as HTMLInputElement).value);
-                const reason = (form.elements.namedItem('reason') as HTMLInputElement).value;
-                try {
-                  await adminAdjustCredits(adjustModal.user.id, amount, reason);
-                  setAdjustModal(null);
-                  loadAdminData();
-                } catch (err) {
-                  alert('Failed to adjust credits');
-                }
-              }}>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-neutral-700 mb-1">Amount</label>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => {
-                        const input = document.getElementById('credit-amount') as HTMLInputElement;
-                        input.value = String(Math.max(-100, parseInt(input.value || '0') - 1));
-                      }} className="p-2 bg-neutral-100 rounded-lg hover:bg-neutral-200">
-                        <Minus className="w-4 h-4" />
-                      </button>
-                      <input
-                        id="credit-amount"
-                        name="amount"
-                        type="number"
-                        defaultValue="5"
-                        className="w-20 px-3 py-2 text-center border border-neutral-200 rounded-lg"
-                      />
-                      <button type="button" onClick={() => {
-                        const input = document.getElementById('credit-amount') as HTMLInputElement;
-                        input.value = String(Math.min(100, parseInt(input.value || '0') + 1));
-                      }} className="p-2 bg-neutral-100 rounded-lg hover:bg-neutral-200">
-                        <Plus className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-neutral-700 mb-1">Reason</label>
-                    <input
-                      name="reason"
-                      type="text"
-                      placeholder="e.g., Support compensation"
-                      className="w-full px-3 py-2 border border-neutral-200 rounded-lg"
-                    />
-                  </div>
-                </div>
-                <div className="flex gap-3 mt-6">
-                  <button type="button" onClick={() => setAdjustModal(null)}
-                    className="flex-1 py-2 bg-neutral-100 text-neutral-700 font-medium rounded-lg hover:bg-neutral-200">
-                    Cancel
-                  </button>
-                  <button type="submit"
-                    className="flex-1 py-2 bg-primary-500 text-white font-medium rounded-lg hover:bg-primary-600">
-                    Apply
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+          <AdminDashboard user={user} onBack={() => setView('home')} />
         )}
       </main>
     </div>

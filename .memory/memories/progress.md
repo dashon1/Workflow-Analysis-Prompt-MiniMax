@@ -1,7 +1,41 @@
 # N8N Workflow Video Analyzer Progress
 
-## Status: SUBSCRIPTION SYSTEM ADDED ✓
-URL: https://zi547ugths1d.space.minimax.io
+## Status: ADMIN DASHBOARD COMPLETE ✓
+URL: https://9vniwzx0at92.space.minimax.io
+
+## Admin Dashboard VERIFIED WORKING (Dec 14, 2025):
+Screenshot: /workspace/browser/screenshots/admin_dashboard_overview.png
+
+## Admin Dashboard Features:
+✅ **Overview Tab**:
+- Total Users, Active Subscriptions, MRR, Total Analyses
+- New users this month/last month with growth rate
+- Credits issued/used/available stats
+- Churn rate tracking
+- Plan distribution chart
+- Recent transactions list
+- Recent signups table
+
+✅ **Users Tab**:
+- Paginated user list with search
+- View user email, plan, credits, lifetime credits, join date
+- Manual credit adjustment with reason logging
+
+✅ **Subscriptions Tab**:
+- All subscriptions with status (active/canceled)
+- Plan type and pricing info
+- Pagination support
+
+✅ **Transactions Tab**:
+- All credit transactions with type/amount/description
+- Color-coded transaction types
+- Pagination support
+
+✅ **Features**:
+- Export data to JSON
+- Refresh button
+- Back navigation
+- Responsive design
 
 ## Completed:
 - [x] Database tables: user_profiles, credit_balances, credit_transactions, analysis_usage
@@ -13,9 +47,23 @@ URL: https://zi547ugths1d.space.minimax.io
 - [x] Pricing page with 4 plans
 - [x] User dashboard with credit stats
 
-## Pending (needs STRIPE_SECRET_KEY):
-- [ ] Stripe subscription integration
-- [ ] Webhook handling for payments
+## Stripe Billing System (Dec 14, 2025):
+✅ Edge functions deployed:
+- create-subscription: Supports both subscriptions AND one-time payments (top-up)
+- stripe-webhook: Handles checkout.session.completed, invoice.payment_succeeded, subscription updates
+- billing-portal: Creates Stripe customer portal sessions
+
+✅ Plans configured:
+- Starter: $19/month, 10 credits (subscription)
+- Pro: $49/month, 40 credits (subscription)
+- Top-Up: $15/pack, 5 credits (one-time payment)
+
+✅ Frontend updated:
+- Billing portal button in dashboard
+- Top-up success handling
+- Full checkout flow ready
+
+⚠️ NEEDS: STRIPE_SECRET_KEY in Supabase secrets to activate payments
 
 ## Latest Enhancement (Dec 14, 2025):
 **COMPREHENSIVE OUTPUT WITH 10 SECTIONS + n8n JSON**

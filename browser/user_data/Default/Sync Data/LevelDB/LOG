@@ -1,3 +1,3 @@
-2025/12/13-18:06:36.000 39c Reusing MANIFEST /workspace/browser/user_data/Default/Sync Data/LevelDB/MANIFEST-000001
-2025/12/13-18:06:36.004 39c Recovering log #3
-2025/12/13-18:06:36.006 39c Reusing old log /workspace/browser/user_data/Default/Sync Data/LevelDB/000003.log 
+2025/12/13-20:09:51.227 121b Reusing MANIFEST /workspace/browser/user_data/Default/Sync Data/LevelDB/MANIFEST-000001
+2025/12/13-20:09:51.232 121b Recovering log #3
+2025/12/13-20:09:51.234 121b Reusing old log /workspace/browser/user_data/Default/Sync Data/LevelDB/000003.log 

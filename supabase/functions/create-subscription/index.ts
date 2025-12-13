@@ -1,6 +1,6 @@
 
         const planConfigs = {"starter": {"amount": 1900, "name": "Starter Plan", "currency": "usd", "interval": "month", "monthlyLimit": 10}, "pro": {"amount": 4900, "name": "Pro Plan", "currency": "usd", "interval": "month", "monthlyLimit": 40}}
-        const tableName = "n8n_plans"
+        const tableName = "video_plans"
 
 async function createDynamicPrice(planType: string, stripeSecretKey: string) {
   const config = planConfigs[planType];
