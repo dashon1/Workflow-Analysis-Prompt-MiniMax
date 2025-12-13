@@ -375,49 +375,129 @@ function generateCleanPrompt(
   transcript: string,
   sourceUrl: string
 ): string {
-  // Extract AI prompts directly here for the main output
   const aiPrompts = extractAIPromptsFromTranscript(transcript);
+  const workflowAnalysis = analyzeWorkflowPurpose(title, transcript, nodes);
+  const nodeNames = nodes.map((n: any) => n.name);
   
-  if (aiPrompts.length === 0) {
-    // Generate intelligent prompts based on workflow analysis
-    const workflowAnalysis = analyzeWorkflowPurpose(title, transcript, nodes);
-    const generatedPrompts = generateContextAwarePrompts(workflowAnalysis, nodes);
-    
-    return `## AI AGENT PROMPTS (GENERATED BASED ON WORKFLOW ANALYSIS)
+  let output = `================================================================================
+n8N WORKFLOW IMPLEMENTATION PROMPT
+================================================================================
 Source: ${sourceUrl}
 Title: ${title}
 ================================================================================
 
-Since no specific prompts were found in the video, here are AI agent prompts that would achieve the workflow objective:
+## 1. WORKFLOW PURPOSE AND OVERVIEW
 
-${generatedPrompts}
+Create an n8n workflow that replicates the automation demonstrated in the video "${title}".
 
-================================================================================
-**Workflow Analysis**: ${workflowAnalysis.purpose}
-**Detected Components**: ${nodes.map((n: any) => n.name).join(', ') || 'None detected'}
-**Confidence**: Generated based on title, transcript context, and detected nodes
-================================================================================`;
+**Primary Objective**: ${workflowAnalysis.purpose}
+**Workflow Category**: ${workflowAnalysis.category.replace('_', ' ').toUpperCase()}
+**Input Type**: ${workflowAnalysis.inputType}
+**Expected Output**: ${workflowAnalysis.outputType}
+
+## 2. SYSTEM AND AGENT WORKFLOW
+
+### System Workflow Overview
+\`\`\`
+${generateWorkflowDiagram(nodes)}
+\`\`\`
+
+### Agent Workflow Steps
+${generateAgentWorkflowSteps(nodes, workflowAnalysis)}
+
+## 3. TRIGGER CONFIGURATION
+
+${generateTriggerConfig(nodes)}
+
+## 4. NODE CONFIGURATIONS AND CONNECTIONS
+
+${generateNodeConnectionsClean(nodes)}
+
+### Configuration Details
+${generateConfigDetails(nodes)}
+
+## 5. API ENDPOINTS/SERVICES
+
+${apis.length > 0 ? apis.map(api => `• ${api}`).join('\n') : '• No specific APIs detected - configure based on workflow requirements'}
+
+## 6. AUTHENTICATION REQUIREMENTS
+
+${auth.length > 0 ? auth.map(a => `• ${a}: Configure credentials in n8n`).join('\n') : '• Review video for specific authentication requirements\n• Common: API Keys, OAuth 2.0, Bearer Tokens'}
+
+## 7. DATA TRANSFORMATIONS
+
+${transforms.length > 0 ? transforms.map(t => `• ${t}`).join('\n') : '• JSON Parsing: Handle API responses\n• Data Mapping: Transform fields between nodes\n• Filtering: Apply conditions as needed'}
+
+## 8. N8N AI AGENT PROMPTS
+
+`;
+
+  if (aiPrompts.length > 0) {
+    output += `### Extracted Prompts from Video (${aiPrompts.length} found)\n\n`;
+    aiPrompts.forEach((prompt, index) => {
+      output += `#### ${prompt.nodeType} Node Prompt ${index + 1}:\n\`\`\`\n${prompt.text}\n\`\`\`\n\n`;
+    });
+  } else {
+    output += `### Generated Prompts (based on workflow analysis)\n\n`;
+    output += `*No specific prompts were found in the video transcript. Here are AI prompts tailored for this workflow:*\n\n`;
+    output += generateContextAwarePrompts(workflowAnalysis, nodes);
   }
 
-  let output = `## N8N AI AGENT PROMPTS EXTRACTED
-Source: ${sourceUrl}
-Title: ${title}
+  output += `
+## 9. FINAL IMPLEMENTATION PROMPT
+
+Copy this prompt to start building your n8n workflow:
+
+---
+Build an n8n workflow for: "${title}"
+
+**Trigger**: ${nodeNames.includes('Webhook') ? 'Webhook' : nodeNames.includes('Schedule') ? 'Schedule Trigger' : 'Manual/Webhook Trigger'}
+
+**Nodes Required**: ${nodeNames.length > 0 ? nodeNames.join(' → ') : 'Configure based on requirements'}
+
+**Key Steps**:
+${generateFlowDescription(nodes)}
+
+**Data Flow**: ${workflowAnalysis.inputType} → Processing → ${workflowAnalysis.outputType}
+---
+
 ================================================================================
-
-`;
-
-  aiPrompts.forEach((prompt, index) => {
-    output += `### ${prompt.nodeType} Node Prompt ${index + 1}:
-"${prompt.text}"
-
-`;
-  });
-
-  output += `================================================================================
-Total prompts extracted: ${aiPrompts.length}
-Detected workflow components: ${nodes.map((n: any) => n.name).join(', ') || 'None'}`;
+END OF IMPLEMENTATION PROMPT
+================================================================================`;
 
   return output;
+}
+
+function generateWorkflowDiagram(nodes: object[]): string {
+  const nodeNames = nodes.map((n: any) => n.name);
+  if (nodeNames.length === 0) {
+    return '[Trigger] → [Process] → [Transform] → [Output]';
+  }
+  
+  const orderedNodes: string[] = [];
+  if (nodeNames.includes('Webhook')) orderedNodes.push('Webhook');
+  else if (nodeNames.includes('Schedule')) orderedNodes.push('Schedule');
+  else orderedNodes.push('Trigger');
+  
+  const processing = nodeNames.filter(n => ['Set', 'Function', 'IF', 'Switch', 'Merge'].includes(n));
+  const integrations = nodeNames.filter(n => !['Webhook', 'Schedule', 'Set', 'Function', 'IF', 'Switch', 'Merge', 'Wait', 'Split In Batches'].includes(n));
+  
+  orderedNodes.push(...processing);
+  orderedNodes.push(...integrations);
+  
+  return orderedNodes.map(n => `[${n}]`).join(' → ');
+}
+
+function generateAgentWorkflowSteps(nodes: object[], analysis: { purpose: string; category: string; inputType: string; outputType: string }): string {
+  const steps = [
+    `1. **INITIALIZATION**\n   - Trigger activates workflow\n   - Receive ${analysis.inputType}`,
+    `2. **DATA ACQUISITION**\n   - Capture incoming data\n   - Validate input format`,
+    `3. **PROCESSING PIPELINE**\n   - Transform and process data\n   - Apply business logic`,
+    `4. **AI PROCESSING** (if applicable)\n   - Send to AI node for analysis\n   - Parse AI response`,
+    `5. **OUTPUT & INTEGRATION**\n   - Format ${analysis.outputType}\n   - Send to destination systems`,
+    `6. **ERROR HANDLING**\n   - Handle failures gracefully\n   - Log errors for debugging`
+  ];
+  return steps.join('\n\n');
 }
 
 function extractAIPromptsFromTranscript(transcript: string): Array<{nodeType: string, text: string}> {
