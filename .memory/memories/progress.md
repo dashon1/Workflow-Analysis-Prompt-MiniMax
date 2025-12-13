@@ -1,17 +1,14 @@
 # N8N Workflow Video Analyzer Progress
 
-## Status: FIXED - EXTRACTS RAW PROMPTS ✓
-URL: https://rxz8xkfzbf5y.space.minimax.io
+## Status: COMPLETE WITH MANUAL TRANSCRIPT ✓
+URL: https://214gz7daprp2.space.minimax.io
 
-## Latest Enhancement (Dec 13, 2025):
-### N8N AI Node Prompt Extraction
-- Detects prompts configured in n8n nodes (OpenAI, Claude, AI Agent, etc.)
-- Pattern matching for: system messages, user prompts, node configurations
-- Extracts node parameters: temperature, model, max_tokens, top_p
-- Workflow purpose detection (Classification, Extraction, Generation, etc.)
-- n8n-ready optimized prompts with {{$json}} expressions
-- Separate sections for n8n node prompts vs general prompts
-- Enhanced UI with node type icons, quality scores, copy buttons
+## Latest Fix (Dec 14, 2025):
+- Added MANUAL TRANSCRIPT PASTE feature (YouTube blocks server-side fetching)
+- Users can click "Paste transcript manually" to expand textarea
+- Edge function accepts optional `manualTranscript` parameter
+- Extracts prompts like "You are a professional content writer..." correctly
+- Tested and working with manual transcripts
 
 ## All Features:
 1. ✓ System and Agent Workflow section

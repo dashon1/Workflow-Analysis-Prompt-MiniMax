@@ -11,7 +11,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { youtubeUrl } = await req.json();
+    const { youtubeUrl, manualTranscript } = await req.json();
 
     if (!youtubeUrl) {
       throw new Error('YouTube URL is required');
@@ -43,12 +43,18 @@ Deno.serve(async (req) => {
       thumbnailUrl = oembedData.thumbnail_url || thumbnailUrl;
     }
 
+    // Use manual transcript if provided, otherwise try to fetch
     let transcript = '';
-    try {
-      transcript = await fetchTranscript(videoId);
-    } catch (e) {
-      console.error('Transcript fetch failed:', e);
-      transcript = '';
+    if (manualTranscript && manualTranscript.trim().length > 50) {
+      transcript = manualTranscript.trim();
+      console.log('Using manual transcript:', transcript.length, 'characters');
+    } else {
+      try {
+        transcript = await fetchTranscript(videoId);
+      } catch (e) {
+        console.error('Transcript fetch failed:', e);
+        transcript = '';
+      }
     }
 
     const analysisResult = analyzeN8nWorkflow(videoTitle, transcript, youtubeUrl);
@@ -119,44 +125,133 @@ function extractVideoId(url: string): string | null {
 }
 
 async function fetchTranscript(videoId: string): Promise<string> {
-  const pageUrl = `https://www.youtube.com/watch?v=${videoId}`;
-  const pageRes = await fetch(pageUrl, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+  // Method 1: Use RapidAPI YouTube Transcript
+  try {
+    const rapidApiKey = Deno.env.get('RAPIDAPI_KEY');
+    if (rapidApiKey) {
+      const url = `https://youtube-transcriptor.p.rapidapi.com/transcript?video_id=${videoId}&lang=en`;
+      const res = await fetch(url, {
+        headers: {
+          'X-RapidAPI-Key': rapidApiKey,
+          'X-RapidAPI-Host': 'youtube-transcriptor.p.rapidapi.com'
+        }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data)) {
+          const texts = data.map((item: any) => item.text || item.subtitle || '').filter((t: string) => t);
+          if (texts.length > 0) {
+            console.log(`RapidAPI success: ${texts.length} segments`);
+            return texts.join(' ');
+          }
+        }
+      }
     }
-  });
-  
-  if (!pageRes.ok) return '';
-  
-  const html = await pageRes.text();
-  
-  const captionMatch = html.match(/"captionTracks":\s*\[(.*?)\]/);
-  if (!captionMatch) return '';
-  
-  const captionUrlMatch = captionMatch[1].match(/"baseUrl":\s*"([^"]+)"/);
-  if (!captionUrlMatch) return '';
-  
-  const captionUrl = captionUrlMatch[1].replace(/\\u0026/g, '&');
-  
-  const captionRes = await fetch(captionUrl);
-  if (!captionRes.ok) return '';
-  
-  const captionXml = await captionRes.text();
-  
-  const textMatches = captionXml.matchAll(/<text[^>]*>(.*?)<\/text>/gs);
-  const texts: string[] = [];
-  for (const match of textMatches) {
-    let text = match[1];
-    text = text.replace(/&amp;/g, '&')
-               .replace(/&lt;/g, '<')
-               .replace(/&gt;/g, '>')
-               .replace(/&quot;/g, '"')
-               .replace(/&#39;/g, "'")
-               .replace(/\n/g, ' ');
-    texts.push(text);
+  } catch (e) {
+    console.error('RapidAPI method failed:', e);
   }
-  
-  return texts.join(' ');
+
+  // Method 2: Scrape YouTube for auto-generated captions via video info
+  try {
+    const infoUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    const res = await fetch(infoUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Cookie': 'CONSENT=YES+1'
+      }
+    });
+    
+    if (res.ok) {
+      const html = await res.text();
+      
+      // Find ytInitialPlayerResponse in the HTML
+      const startMarker = 'var ytInitialPlayerResponse = ';
+      const startIdx = html.indexOf(startMarker);
+      if (startIdx !== -1) {
+        const jsonStart = startIdx + startMarker.length;
+        let braceCount = 0;
+        let jsonEnd = jsonStart;
+        for (let i = jsonStart; i < html.length; i++) {
+          if (html[i] === '{') braceCount++;
+          if (html[i] === '}') braceCount--;
+          if (braceCount === 0) {
+            jsonEnd = i + 1;
+            break;
+          }
+        }
+        
+        const jsonStr = html.substring(jsonStart, jsonEnd);
+        const playerData = JSON.parse(jsonStr);
+        
+        const captionTracks = playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+        if (captionTracks && captionTracks.length > 0) {
+          // Prefer English manual captions, then English auto, then any
+          let track = captionTracks.find((c: any) => c.languageCode === 'en' && !c.kind);
+          if (!track) track = captionTracks.find((c: any) => c.languageCode === 'en');
+          if (!track) track = captionTracks[0];
+          
+          if (track?.baseUrl) {
+            let captionUrl = track.baseUrl;
+            if (!captionUrl.includes('fmt=')) captionUrl += '&fmt=srv3';
+            
+            const captionRes = await fetch(captionUrl, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+              }
+            });
+            
+            if (captionRes.ok) {
+              const xml = await captionRes.text();
+              const texts: string[] = [];
+              const textMatches = xml.matchAll(/<text[^>]*>([^<]*)<\/text>/gs);
+              for (const match of textMatches) {
+                const t = match[1]
+                  .replace(/&amp;/g, '&')
+                  .replace(/&#39;/g, "'")
+                  .replace(/&quot;/g, '"')
+                  .replace(/&lt;/g, '<')
+                  .replace(/&gt;/g, '>')
+                  .trim();
+                if (t) texts.push(t);
+              }
+              if (texts.length > 0) {
+                console.log(`YouTube scrape success: ${texts.length} segments`);
+                return texts.join(' ');
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.error('YouTube scrape failed:', e);
+  }
+
+  // Method 3: Try YouTube oEmbed + timedtext API
+  try {
+    const timedtextUrl = `https://video.google.com/timedtext?lang=en&v=${videoId}`;
+    const res = await fetch(timedtextUrl);
+    if (res.ok) {
+      const xml = await res.text();
+      if (xml.includes('<text')) {
+        const texts: string[] = [];
+        const matches = xml.matchAll(/<text[^>]*>([^<]*)<\/text>/gs);
+        for (const m of matches) {
+          if (m[1]) texts.push(m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'"));
+        }
+        if (texts.length > 0) {
+          console.log(`Timedtext success: ${texts.length} segments`);
+          return texts.join(' ');
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Timedtext method failed:', e);
+  }
+
+  console.log('All transcript methods failed for video:', videoId);
+  return '';
 }
 
 function analyzeN8nWorkflow(title: string, transcript: string, sourceUrl: string): { prompt: string; nodes: object[] } {
@@ -274,174 +369,164 @@ function generateCleanPrompt(
   transcript: string,
   sourceUrl: string
 ): string {
-  const nodeNames = nodes.map((n: any) => n.name);
-  const hasTrigger = nodeNames.some(n => ['Webhook', 'Schedule'].includes(n));
-  const hasProcessing = nodeNames.some(n => ['Set', 'Function', 'IF', 'Merge', 'Split In Batches'].includes(n));
-  const hasIntegrations = nodeNames.some(n => !['Webhook', 'Schedule', 'Set', 'Function', 'IF', 'Merge', 'Split In Batches', 'Wait'].includes(n));
-
-  return `================================================================================
-n8n WORKFLOW IMPLEMENTATION PROMPT
-================================================================================
+  // Extract AI prompts directly here for the main output
+  const aiPrompts = extractAIPromptsFromTranscript(transcript);
+  
+  if (aiPrompts.length === 0) {
+    // Show transcript sample when no prompts found
+    const transcriptSample = transcript ? transcript.substring(0, 800).trim() : '';
+    return `## N8N AI AGENT PROMPTS EXTRACTED
 Source: ${sourceUrl}
 Title: ${title}
 ================================================================================
 
-## 1. WORKFLOW PURPOSE AND OVERVIEW
+⚠️ No specific AI agent prompts were detected in this video's transcript.
 
-Create an n8n workflow that replicates the automation demonstrated in the video "${title}".
+**Why this happens:**
+• Prompts may be shown on screen but not spoken aloud
+• The creator may describe prompts conceptually rather than read them verbatim
+• The video may focus on workflow setup rather than prompt configuration
 
-Primary Objective: Automate the process flow as shown in the video tutorial.
-${nodes.length > 0 ? `\nDetected Components: ${nodeNames.join(', ')}` : ''}
+**Detected n8n components:** ${nodes.map((n: any) => n.name).join(', ') || 'None detected'}
 
---------------------------------------------------------------------------------
-
-## 2. SYSTEM AND AGENT WORKFLOW
-
-### System Workflow Overview
-\`\`\`
-[TRIGGER] --> [INPUT PROCESSING] --> [CORE LOGIC] --> [OUTPUT/ACTION]
-     |              |                     |                  |
-     v              v                     v                  v
-${hasTrigger ? 'Webhook/Schedule' : 'Manual Trigger'}    ${hasProcessing ? 'Data Transform' : 'Pass-through'}      ${hasIntegrations ? 'API Calls' : 'Logic'}       Result/Notify
-\`\`\`
-
-### Agent Workflow Steps
-1. INITIALIZATION
-   - Receive trigger event or scheduled execution
-   - Validate incoming data structure
-   - Initialize workflow variables
-
-2. DATA ACQUISITION
-   - Fetch required data from sources
-   - Parse and normalize input formats
-   - Handle missing or malformed data
-
-3. PROCESSING PIPELINE
-   - Apply business logic transformations
-   - Route data based on conditions
-   - Execute parallel processing where applicable
-
-4. INTEGRATION EXECUTION
-   - Call external APIs/services
-   - Handle rate limits and retries
-   - Process API responses
-
-5. OUTPUT DELIVERY
-   - Format final results
-   - Send notifications/updates
-   - Log execution status
-
-### Task Delegation Patterns
-- Sequential: Trigger -> Process -> Output
-- Parallel: Split data -> Process concurrently -> Merge results
-- Conditional: Evaluate -> Route to appropriate handler
-
-### Communication Flows
-- Inbound: Webhook receives external data
-- Processing: Nodes pass data via $json and $node references
-- Outbound: HTTP requests, notifications, database writes
-
---------------------------------------------------------------------------------
-
-## 3. TRIGGER CONFIGURATION
-
-${hasTrigger ? generateTriggerConfig(nodes) : `Trigger Type: Manual or Webhook (recommended)
-
-Configuration:
-- Add Webhook node as entry point
-- HTTP Method: POST
-- Path: /workflow-trigger
-- Response Mode: When Last Node Finishes
-- Authentication: Header Auth or None (configure based on security needs)`}
-
---------------------------------------------------------------------------------
-
-## 4. NODE CONFIGURATIONS AND CONNECTIONS
-
-${generateNodeConnectionsClean(nodes)}
-
---------------------------------------------------------------------------------
-
-## 5. API ENDPOINTS AND SERVICES
-
-${apis.length > 0 ? apis.map(api => `- ${api}`).join('\n') : '- Configure based on your specific integration requirements'}
-
-Required External Services:
-${nodeNames.includes('OpenAI') ? '- OpenAI API (GPT models)\n' : ''}${nodeNames.includes('Google Sheets') ? '- Google Sheets API\n' : ''}${nodeNames.includes('Slack') ? '- Slack API\n' : ''}${nodeNames.includes('Email') ? '- SMTP/Email Service\n' : ''}${nodeNames.includes('Database') ? '- Database Connection\n' : ''}- Add other services as demonstrated in video
-
---------------------------------------------------------------------------------
-
-## 6. AUTHENTICATION REQUIREMENTS
-
-${auth.length > 0 ? auth.map(a => `- ${a}: Configure in n8n Credentials`).join('\n') : `- API Key: Store in n8n Credentials manager
-- OAuth: Set up OAuth2 credentials if required
-- Configure all sensitive data as credentials, not hardcoded`}
-
-Security Best Practices:
-- Never expose credentials in workflow
-- Use environment variables for sensitive data
-- Implement proper error handling for auth failures
-
---------------------------------------------------------------------------------
-
-## 7. DATA TRANSFORMATIONS
-
-${transforms.length > 0 ? transforms.map(t => `- ${t}`).join('\n') : `- JSON parsing and manipulation
-- Field mapping between nodes
-- Data type conversions`}
-
-Expression Examples:
-\`\`\`
-{{ $json.fieldName }}           // Access current item field
-{{ $node["NodeName"].json }}    // Access specific node output
-{{ $items().length }}           // Count items
-{{ DateTime.now().toISO() }}    // Current timestamp
-\`\`\`
-
---------------------------------------------------------------------------------
-
-## 8. IMPLEMENTATION PROMPT
-
-Copy the following prompt to implement this workflow:
-
----
-
-Create an n8n workflow with the following specifications:
-
-WORKFLOW NAME: ${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}
-
-NODES REQUIRED:
-${nodes.length > 0 ? nodes.map((n: any, i: number) => `${i + 1}. ${n.name}`).join('\n') : '1. Webhook (trigger)\n2. Set (data processing)\n3. HTTP Request (API calls)\n4. Respond to Webhook (output)'}
-
-WORKFLOW FLOW:
-${generateFlowDescription(nodes)}
-
-CONFIGURATION DETAILS:
-${generateConfigDetails(nodes)}
-
-ERROR HANDLING:
-- Add Error Trigger node to catch failures
-- Implement retry logic for HTTP requests (3 retries, exponential backoff)
-- Send notification on critical failures
-
-TESTING STEPS:
-1. Deploy workflow and copy webhook URL
-2. Send test request with sample data
-3. Verify each node executes correctly
-4. Check output matches expected format
-
----
-
-${transcript ? `
---------------------------------------------------------------------------------
-
-## REFERENCE: VIDEO TRANSCRIPT
-
-${transcript.substring(0, 3000)}${transcript.length > 3000 ? '\n\n[Transcript truncated...]' : ''}
-` : ''}
 ================================================================================
-END OF IMPLEMENTATION PROMPT
+TRANSCRIPT SAMPLE (for manual review):
+--------------------------------------------------------------------------------
+${transcriptSample || 'No transcript available'}${transcript && transcript.length > 800 ? '\n\n[...transcript continues...]' : ''}
 ================================================================================`;
+  }
+
+  let output = `## N8N AI AGENT PROMPTS EXTRACTED
+Source: ${sourceUrl}
+Title: ${title}
+================================================================================
+
+`;
+
+  aiPrompts.forEach((prompt, index) => {
+    output += `### ${prompt.nodeType} Node Prompt ${index + 1}:
+"${prompt.text}"
+
+`;
+  });
+
+  output += `================================================================================
+Total prompts extracted: ${aiPrompts.length}
+Detected workflow components: ${nodes.map((n: any) => n.name).join(', ') || 'None'}`;
+
+  return output;
+}
+
+function extractAIPromptsFromTranscript(transcript: string): Array<{nodeType: string, text: string}> {
+  if (!transcript || transcript.length < 50) return [];
+  
+  const prompts: Array<{nodeType: string, text: string, score: number}> = [];
+  const found = new Set<string>();
+  const lower = transcript.toLowerCase();
+
+  // Pattern 1: "You are..." AI role definitions (most common)
+  const youAreMatches = transcript.match(/you are (?:an? )?(?:ai |helpful |expert |professional )?[a-z]+ ?(?:assistant|agent|expert|analyst|processor|helper|bot|ai)[^.]*(?:\.[^.]*)?/gi) || [];
+  for (const match of youAreMatches) {
+    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 95 });
+    }
+  }
+
+  // Pattern 2: Explicit "the prompt is/says" mentions
+  const promptIsMatches = transcript.match(/(?:the |our |my )?(?:system )?prompt (?:is|says|reads|will be|would be|should be|going to be)[:\s]+[^.]+(?:\.[^.]+)?/gi) || [];
+  for (const match of promptIsMatches) {
+    const cleaned = match.replace(/^(?:the |our |my )?(?:system )?prompt (?:is|says|reads|will be|would be|should be|going to be)[:\s]+/i, '');
+    if (cleaned.length >= 20 && !found.has(cleaned.toLowerCase().slice(0, 40))) {
+      found.add(cleaned.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(cleaned), score: 92 });
+    }
+  }
+
+  // Pattern 3: "I want you to..." instructions
+  const wantYouMatches = transcript.match(/i want you to [^.]+(?:\.[^.]+)?/gi) || [];
+  for (const match of wantYouMatches) {
+    if (match.length >= 20 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 88 });
+    }
+  }
+
+  // Pattern 4: "Your task/job/role is to..."
+  const taskMatches = transcript.match(/your (?:task|job|role|goal) is to [^.]+(?:\.[^.]+)?/gi) || [];
+  for (const match of taskMatches) {
+    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'AI Agent', text: cleanPromptText(match), score: 85 });
+    }
+  }
+
+  // Pattern 5: Multi-sentence instructions with numbered items
+  const numberedMatches = transcript.match(/(?:analyze|extract|process|identify|classify|summarize|generate|create|write)[^.]*(?:one|two|three|1|2|3|first|second|third)[^.]+/gi) || [];
+  for (const match of numberedMatches) {
+    if (match.length >= 35 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 80 });
+    }
+  }
+
+  // Pattern 6: Direct extraction/analysis instructions
+  const analyzeMatches = transcript.match(/(?:analyze|extract|process|summarize|classify|parse|evaluate) (?:the |this |following |each |all )?(?:text|data|content|input|message|email|document|information|response)[^.]+/gi) || [];
+  for (const match of analyzeMatches) {
+    if (match.length >= 30 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 78 });
+    }
+  }
+
+  // Pattern 7: Response format instructions
+  const formatMatches = transcript.match(/(?:respond|reply|return|output|answer|give me) (?:in |with |as |using )?(?:json|structured|formatted|bullet|markdown|plain text)[^.]+/gi) || [];
+  for (const match of formatMatches) {
+    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 75 });
+    }
+  }
+
+  // Pattern 8: Sentiment/classification
+  const sentimentMatches = transcript.match(/(?:classify|categorize|determine|detect|identify) (?:the |this |if )?(?:sentiment|emotion|tone|intent|category|type)[^.]+/gi) || [];
+  for (const match of sentimentMatches) {
+    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'Text Classifier', text: cleanPromptText(match), score: 75 });
+    }
+  }
+
+  // Pattern 9: "Based on / Given the" context prompts
+  const contextMatches = transcript.match(/(?:based on|given|using|from) (?:the |this )?(?:context|input|data|information|text)[^.]+(?:generate|create|provide|return|extract|identify)[^.]+/gi) || [];
+  for (const match of contextMatches) {
+    if (match.length >= 30 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 72 });
+    }
+  }
+
+  // Pattern 10: Act as / Behave as role instructions
+  const actAsMatches = transcript.match(/(?:act|behave|function|work|serve) as (?:a |an )?[^.]+/gi) || [];
+  for (const match of actAsMatches) {
+    if (match.length >= 20 && !found.has(match.toLowerCase().slice(0, 40))) {
+      found.add(match.toLowerCase().slice(0, 40));
+      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 70 });
+    }
+  }
+
+  // Sort by score and return top results
+  prompts.sort((a, b) => b.score - a.score);
+  return prompts.slice(0, 10).map(p => ({ nodeType: p.nodeType, text: p.text }));
+}
+
+function cleanPromptText(text: string): string {
+  return text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(so |and |then |now |okay |alright |um |uh |like )/gi, '')
+    .replace(/[.!?]$/, '')
+    .trim() + '.';
 }
 
 function generateTriggerConfig(nodes: object[]): string {

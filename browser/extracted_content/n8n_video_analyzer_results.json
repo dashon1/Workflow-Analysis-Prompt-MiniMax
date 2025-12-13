@@ -1,0 +1,22 @@
+📄 Extracted from page: N8N Workflow Video Analyzer
+URL: https://tk3y1waxbtb0.space.minimax.io/
+
+Extracted content:
+```json
+{
+  "title": "N8N Workflow Video Analyzer",
+  "url": "https://tk3y1waxbtb0.space.minimax.io/",
+  "summary": "The page is an N8N Workflow Video Analyzer that allows users to analyze YouTube videos to generate implementation prompts for n8n workflows. It displays the analysis result for a specific video, 'Build AI Agents with n8n | Complete Beginner’s Automation Course 2025', indicating that no specific AI agent prompts were detected but mentioning 'OpenAI' as a detected n8n component. The page also lists recent video analyses.",
+  "key_points": [
+    "Analyzed video title: Build AI Agents with n8n | Complete Beginner’s Automation Course 2025",
+    "Source URL of the analyzed video: https://www.youtube.com/watch?v=UtXzdmpysmU",
+    "Generated Implementation Prompt states: 'No specific AI agent prompts were detected in this video's transcript.'",
+    "The video may demonstrate workflow setup without showing actual prompt text, or prompts may not have been spoken clearly.",
+    "Detected n8n components: OpenAI"
+  ],
+  "relevant_links": [
+    "https://www.youtube.com/watch?v=UtXzdmpysmU"
+  ],
+  "file_name": "n8n_video_analyzer_results.json"
+}
+```

@@ -4,7 +4,7 @@
       "1": {
         "id": "1",
         "content": "Build N8N Workflow Video Analyzer App",
-        "details": "✅ EXACT PROMPTS FIXED: Now extracts actual n8n node prompts (e.g., 'You are an AI assistant that processes voice transcripts...') instead of generic overviews. Shows raw prompt text as configured in nodes. Live at: https://rxz8xkfzbf5y.space.minimax.io",
+        "details": "✅ AI PROMPT EXTRACTION FIXED: App now extracts actual AI agent prompts from transcripts (e.g., 'analyze the input text and extract key themes...') instead of generic guides. Added manual transcript feature for reliable extraction. Live at: https://214gz7daprp2.space.minimax.io",
         "status": "completed",
         "priority": "high"
       },

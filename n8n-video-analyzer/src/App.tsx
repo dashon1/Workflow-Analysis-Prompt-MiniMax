@@ -4,6 +4,8 @@ import { Loader2, Copy, Check, Trash2, Play, Clock, ExternalLink, Bot, TrendingU
 
 function App() {
   const [url, setUrl] = useState('');
+  const [manualTranscript, setManualTranscript] = useState('');
+  const [showTranscript, setShowTranscript] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<VideoAnalysis | null>(null);
@@ -59,7 +61,7 @@ function App() {
     }, 1500);
 
     try {
-      const data = await analyzeVideo(url);
+      const data = await analyzeVideo(url, manualTranscript.trim() || undefined);
       setResult({
         id: data.id,
         youtube_url: url,
@@ -167,6 +169,32 @@ function App() {
               )}
             </button>
           </form>
+
+          {/* Manual Transcript Toggle */}
+          <div className="mt-6">
+            <button
+              type="button"
+              onClick={() => setShowTranscript(!showTranscript)}
+              className="text-sm text-primary-500 hover:text-primary-600 font-medium flex items-center gap-2 mx-auto"
+            >
+              {showTranscript ? '▼' : '▶'} Paste transcript manually (recommended for best results)
+            </button>
+            
+            {showTranscript && (
+              <div className="mt-4 animate-fade-in-up">
+                <textarea
+                  value={manualTranscript}
+                  onChange={(e) => setManualTranscript(e.target.value)}
+                  placeholder="Paste the video transcript here for accurate prompt extraction. You can get transcripts from YouTube's CC feature or third-party tools..."
+                  className="w-full h-32 p-4 text-sm rounded-lg border-2 border-neutral-200 focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-50 resize-y"
+                  disabled={isLoading}
+                />
+                <p className="text-xs text-neutral-500 mt-2">
+                  Tip: On YouTube, click "..." → "Show transcript" → Copy all text
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
