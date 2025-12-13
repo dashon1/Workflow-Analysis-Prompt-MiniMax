@@ -1,7 +1,21 @@
 # N8N Workflow Video Analyzer Progress
 
-## Status: COMPLETE ✓
-URL: https://214gz7daprp2.space.minimax.io
+## Status: SUBSCRIPTION SYSTEM ADDED ✓
+URL: https://zi547ugths1d.space.minimax.io
+
+## Completed:
+- [x] Database tables: user_profiles, credit_balances, credit_transactions, analysis_usage
+- [x] RLS policies for all tables
+- [x] Auto-create profile & 1 free credit on signup (trigger)
+- [x] Edge functions: check-credits, use-credit
+- [x] Auth UI: Sign in/up modal
+- [x] Credit display in header
+- [x] Pricing page with 4 plans
+- [x] User dashboard with credit stats
+
+## Pending (needs STRIPE_SECRET_KEY):
+- [ ] Stripe subscription integration
+- [ ] Webhook handling for payments
 
 ## Latest Enhancement (Dec 14, 2025):
 **COMPREHENSIVE OUTPUT WITH 10 SECTIONS + n8n JSON**
