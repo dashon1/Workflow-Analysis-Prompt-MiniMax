@@ -108,8 +108,8 @@ export default function AdminDashboard({ user, onBack }: Props) {
   const loadUsers = async () => {
     try {
       const data = await apiCall('get_users', { page, limit, search });
-      setUsers(data.users);
-      setTotal(data.total);
+      setUsers(Array.isArray(data?.users) ? data.users : []);
+      setTotal(data?.total || 0);
     } catch (e) {
       console.error('Failed to load users:', e);
     }
@@ -118,8 +118,8 @@ export default function AdminDashboard({ user, onBack }: Props) {
   const loadSubscriptions = async () => {
     try {
       const data = await apiCall('get_subscriptions', { page, limit });
-      setSubscriptions(data.subscriptions);
-      setTotal(data.total);
+      setSubscriptions(Array.isArray(data?.subscriptions) ? data.subscriptions : []);
+      setTotal(data?.total || 0);
     } catch (e) {
       console.error('Failed to load subscriptions:', e);
     }
@@ -128,8 +128,8 @@ export default function AdminDashboard({ user, onBack }: Props) {
   const loadTransactions = async () => {
     try {
       const data = await apiCall('get_transactions', { page, limit });
-      setTransactions(data.transactions);
-      setTotal(data.total);
+      setTransactions(Array.isArray(data?.transactions) ? data.transactions : []);
+      setTotal(data?.total || 0);
     } catch (e) {
       console.error('Failed to load transactions:', e);
     }
@@ -315,7 +315,7 @@ export default function AdminDashboard({ user, onBack }: Props) {
                   <div className="bg-white rounded-xl p-6 shadow-card border border-neutral-200">
                     <h3 className="font-semibold text-neutral-900 mb-4">Recent Transactions</h3>
                     <div className="space-y-3 max-h-64 overflow-y-auto">
-                      {stats.recentTransactions.map((t: any, i: number) => (
+                      {(stats.recentTransactions || []).map((t: any, i: number) => (
                         <div key={i} className="flex items-center justify-between py-2 border-b border-neutral-100 last:border-0">
                           <div className="flex items-center gap-3">
                             <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
@@ -353,7 +353,7 @@ export default function AdminDashboard({ user, onBack }: Props) {
                         </tr>
                       </thead>
                       <tbody>
-                        {stats.users.recentSignups.map((u: any) => (
+                        {(stats.users?.recentSignups || []).map((u: any) => (
                           <tr key={u.id} className="border-b border-neutral-100 hover:bg-neutral-50">
                             <td className="py-3 px-4 text-sm">{u.email}</td>
                             <td className="py-3 px-4 text-sm text-neutral-600">{u.display_name || '-'}</td>
@@ -398,7 +398,7 @@ export default function AdminDashboard({ user, onBack }: Props) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
-                      {users.map((u) => (
+                      {(users || []).map((u) => (
                         <tr key={u.id} className="hover:bg-neutral-50">
                           <td className="py-3 px-4">
                             <div>
@@ -480,7 +480,7 @@ export default function AdminDashboard({ user, onBack }: Props) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
-                      {subscriptions.map((s) => (
+                      {(subscriptions || []).map((s) => (
                         <tr key={s.id} className="hover:bg-neutral-50">
                           <td className="py-3 px-4 text-sm font-mono text-neutral-600">
                             {s.stripe_subscription_id?.slice(0, 20)}...
@@ -543,7 +543,7 @@ export default function AdminDashboard({ user, onBack }: Props) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
-                      {transactions.map((t) => (
+                      {(transactions || []).map((t) => (
                         <tr key={t.id} className="hover:bg-neutral-50">
                           <td className="py-3 px-4">
                             <span className={`px-2 py-1 text-xs font-medium rounded-full ${

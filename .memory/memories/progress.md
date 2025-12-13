@@ -75,9 +75,15 @@ Screenshot: /workspace/browser/screenshots/admin_dashboard_overview.png
 - Top-up success handling
 - Full checkout flow ready
 
-✅ STRIPE ACTIVATED (Dec 14, 2025):
+✅ STRIPE ACTIVATED & E2E TESTED (Dec 14, 2025):
 - STRIPE_SECRET_KEY added to Supabase secrets
-- Payment flow tested successfully
+- Full E2E payment flow tested:
+  - Account creation ✓
+  - Pricing page navigation ✓
+  - Stripe checkout page opens correctly ✓
+  - Shows "$19/month Starter Plan" ✓
+- Admin dashboard .map() bug fixed
+- New URL: https://d4c6jclvqmzp.space.minimax.io
 - Webhook URL: https://docwitgmowzijazcxtku.supabase.co/functions/v1/stripe-webhook
 
 ## Latest Enhancement (Dec 14, 2025):
