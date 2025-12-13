@@ -16,31 +16,40 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-    // Verify user
+    // Verify user authentication
     const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { 'Authorization': authHeader, 'apikey': serviceKey }
     });
     if (!userRes.ok) throw new Error('Invalid authentication');
 
     const user = await userRes.json();
-    // Admin check - customize these emails
-    const adminEmails = ['admin@example.com', 'admin@n8n-analyzer.com'];
-    const isAdmin = adminEmails.includes(user.email) || user.email?.includes('admin');
+    const userId = user.id;
+
+    // Check admin role in admin_roles table (proper RBAC)
+    const adminCheckRes = await fetch(
+      `${supabaseUrl}/rest/v1/admin_roles?user_id=eq.${userId}&select=role`,
+      { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }
+    );
+    
+    const adminRoles = await adminCheckRes.json();
+    const isAdmin = Array.isArray(adminRoles) && adminRoles.length > 0;
+
+    if (!isAdmin) {
+      return new Response(JSON.stringify({ 
+        error: { 
+          code: 'FORBIDDEN',
+          message: 'Admin access required. Contact system administrator for access.' 
+        } 
+      }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
 
     const { action, ...params } = await req.json();
 
-    // Helper function for API calls
-    const apiCall = async (endpoint: string, options: any = {}) => {
-      const res = await fetch(`${supabaseUrl}/rest/v1/${endpoint}`, {
-        headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Prefer': options.prefer || '' },
-        ...options
-      });
-      return { data: await res.json(), headers: res.headers };
-    };
-
     switch (action) {
       case 'get_dashboard_stats': {
-        // Comprehensive dashboard stats
         const [usersRes, analysesRes, creditsRes, subsRes, transRes, recentUsersRes] = await Promise.all([
           fetch(`${supabaseUrl}/rest/v1/user_profiles?select=id,created_at`, { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }),
           fetch(`${supabaseUrl}/rest/v1/video_analyses?select=id,created_at`, { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }),
@@ -62,40 +71,33 @@ Deno.serve(async (req) => {
         const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
         const last7Days = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-        // Calculate metrics
         const activeSubscriptions = subscriptions.filter((s: any) => s.status === 'active');
         const canceledSubscriptions = subscriptions.filter((s: any) => s.status === 'canceled');
         
-        // MRR calculation
         const mrr = activeSubscriptions.reduce((sum: number, s: any) => {
           const price = s.n8n_plans?.price || 0;
           return sum + price / 100;
         }, 0);
 
-        // Plan distribution
         const planDistribution: Record<string, number> = {};
         activeSubscriptions.forEach((s: any) => {
           const planType = s.n8n_plans?.plan_type || 'unknown';
           planDistribution[planType] = (planDistribution[planType] || 0) + 1;
         });
 
-        // Credit stats
         const totalCreditsIssued = credits.reduce((s: number, c: any) => s + (c.lifetime_credits || 0), 0);
         const totalCreditsAvailable = credits.reduce((s: number, c: any) => s + (c.balance || 0), 0);
         const totalCreditsUsed = totalCreditsIssued - totalCreditsAvailable;
 
-        // New users this month
         const newUsersThisMonth = users.filter((u: any) => new Date(u.created_at) >= thisMonth).length;
         const newUsersLastMonth = users.filter((u: any) => {
           const d = new Date(u.created_at);
           return d >= lastMonth && d < thisMonth;
         }).length;
 
-        // Analyses this month
         const analysesThisMonth = analyses.filter((a: any) => new Date(a.created_at) >= thisMonth).length;
         const analysesLast7Days = analyses.filter((a: any) => new Date(a.created_at) >= last7Days).length;
 
-        // Transaction breakdown
         const transactionsByType: Record<string, { count: number; amount: number }> = {};
         transactions.forEach((t: any) => {
           if (!transactionsByType[t.type]) transactionsByType[t.type] = { count: 0, amount: 0 };
@@ -103,18 +105,10 @@ Deno.serve(async (req) => {
           transactionsByType[t.type].amount += t.amount || 0;
         });
 
-        // Top users by usage
-        const userCredits = new Map();
-        transactions.filter((t: any) => t.type === 'usage').forEach((t: any) => {
-          userCredits.set(t.user_id, (userCredits.get(t.user_id) || 0) + Math.abs(t.amount || 0));
-        });
-
-        // Growth rate
         const userGrowthRate = newUsersLastMonth > 0 
           ? ((newUsersThisMonth - newUsersLastMonth) / newUsersLastMonth * 100).toFixed(1) 
           : newUsersThisMonth > 0 ? '100' : '0';
 
-        // Churn rate (simplified)
         const churnRate = subscriptions.length > 0 
           ? (canceledSubscriptions.length / subscriptions.length * 100).toFixed(1) 
           : '0';
@@ -179,37 +173,12 @@ Deno.serve(async (req) => {
         }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
-      case 'get_user_detail': {
-        const { userId } = params;
-        if (!userId) throw new Error('userId required');
-
-        const [userRes, transRes, analysesRes] = await Promise.all([
-          fetch(`${supabaseUrl}/rest/v1/user_profiles?id=eq.${userId}&select=*,credit_balances(*),n8n_subscriptions(*,n8n_plans(*))`, {
-            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
-          }),
-          fetch(`${supabaseUrl}/rest/v1/credit_transactions?user_id=eq.${userId}&select=*&order=created_at.desc&limit=20`, {
-            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
-          }),
-          fetch(`${supabaseUrl}/rest/v1/video_analyses?user_id=eq.${userId}&select=*&order=created_at.desc&limit=10`, {
-            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
-          })
-        ]);
-
-        const userData = await userRes.json();
-        const transactions = await transRes.json();
-        const analyses = await analysesRes.json();
-
-        return new Response(JSON.stringify({
-          data: { user: userData[0], transactions, analyses }
-        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-      }
-
       case 'adjust_credits': {
-        const { userId, amount, reason } = params;
-        if (!userId || amount === undefined) throw new Error('userId and amount required');
+        const { userId: targetUserId, amount, reason } = params;
+        if (!targetUserId || amount === undefined) throw new Error('userId and amount required');
 
         const balanceRes = await fetch(
-          `${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${userId}&select=balance,lifetime_credits`,
+          `${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${targetUserId}&select=balance,lifetime_credits`,
           { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }
         );
         const balances = await balanceRes.json();
@@ -219,20 +188,21 @@ Deno.serve(async (req) => {
         const newBalance = Math.max(0, currentBalance + amount);
         const newLifetime = amount > 0 ? currentLifetime + amount : currentLifetime;
 
-        await fetch(`${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${userId}`, {
+        await fetch(`${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${targetUserId}`, {
           method: 'PATCH',
           headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
           body: JSON.stringify({ balance: newBalance, lifetime_credits: newLifetime, updated_at: new Date().toISOString() })
         });
 
+        // Log admin action with admin user ID
         await fetch(`${supabaseUrl}/rest/v1/credit_transactions`, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            user_id: userId,
+            user_id: targetUserId,
             amount,
             type: amount > 0 ? 'bonus' : 'adjustment',
-            description: reason || `Admin: ${amount > 0 ? '+' : ''}${amount} credits`
+            description: `Admin (${user.email}): ${reason || `${amount > 0 ? '+' : ''}${amount} credits`}`
           })
         });
 
@@ -260,11 +230,11 @@ Deno.serve(async (req) => {
       }
 
       case 'get_transactions': {
-        const { userId, type, page = 1, limit = 50 } = params;
+        const { userId: filterUserId, type, page = 1, limit = 50 } = params;
         const offset = (page - 1) * limit;
         
         let url = `${supabaseUrl}/rest/v1/credit_transactions?select=*&order=created_at.desc&limit=${limit}&offset=${offset}`;
-        if (userId) url += `&user_id=eq.${userId}`;
+        if (filterUserId) url += `&user_id=eq.${filterUserId}`;
         if (type) url += `&type=eq.${type}`;
         
         const res = await fetch(url, {
@@ -308,11 +278,52 @@ Deno.serve(async (req) => {
         });
       }
 
-      case 'get_stats':
-        // Legacy support - redirect to dashboard stats
-        return new Response(JSON.stringify({ redirect: 'get_dashboard_stats' }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      // Admin management actions
+      case 'add_admin': {
+        const { targetUserId } = params;
+        if (!targetUserId) throw new Error('targetUserId required');
+
+        await fetch(`${supabaseUrl}/rest/v1/admin_roles`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: targetUserId,
+            role: 'admin',
+            created_by: userId
+          })
         });
+
+        return new Response(JSON.stringify({
+          data: { success: true, message: 'Admin role granted' }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      case 'remove_admin': {
+        const { targetUserId } = params;
+        if (!targetUserId) throw new Error('targetUserId required');
+        if (targetUserId === userId) throw new Error('Cannot remove your own admin role');
+
+        await fetch(`${supabaseUrl}/rest/v1/admin_roles?user_id=eq.${targetUserId}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+        });
+
+        return new Response(JSON.stringify({
+          data: { success: true, message: 'Admin role removed' }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      case 'list_admins': {
+        const adminsRes = await fetch(
+          `${supabaseUrl}/rest/v1/admin_roles?select=*,user_profiles:user_id(email,display_name)`,
+          { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }
+        );
+        const admins = await adminsRes.json();
+
+        return new Response(JSON.stringify({
+          data: { admins }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
 
       default:
         throw new Error(`Unknown action: ${action}`);
