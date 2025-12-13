@@ -4,7 +4,7 @@
       "1": {
         "id": "1",
         "content": "Build N8N Workflow Video Analyzer App",
-        "details": "✅ AI PROMPT EXTRACTION FIXED: App now extracts actual AI agent prompts from transcripts (e.g., 'analyze the input text and extract key themes...') instead of generic guides. Added manual transcript feature for reliable extraction. Live at: https://214gz7daprp2.space.minimax.io",
+        "details": "✅ INTELLIGENT PROMPT GENERATION: When no prompts found, app now analyzes video and generates context-aware AI agent prompts (8 workflow categories supported). Provides copyable prompt cards for OpenAI, AI Agent, and optimization tips. Live at: https://214gz7daprp2.space.minimax.io",
         "status": "completed",
         "priority": "high"
       },

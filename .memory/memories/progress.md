@@ -4,11 +4,12 @@
 URL: https://214gz7daprp2.space.minimax.io
 
 ## Latest Fix (Dec 14, 2025):
-- Added MANUAL TRANSCRIPT PASTE feature (YouTube blocks server-side fetching)
-- Users can click "Paste transcript manually" to expand textarea
-- Edge function accepts optional `manualTranscript` parameter
-- Extracts prompts like "You are a professional content writer..." correctly
-- Tested and working with manual transcripts
+- **ENHANCEMENT COMPLETE**: Generate AI prompts when none found
+- Analyzes workflow purpose & creates context-aware prompts
+- Categories: content_creation, lead_processing, email_automation, data_extraction, customer_support, scheduling, research, ecommerce
+- Populates BOTH: main prompt area + individual copyable prompt cards (frontend compatible)
+- Includes n8n tips card with {{$json}}, {{$now}} expressions
+- TESTED: Works with videos without transcripts ✓
 
 ## All Features:
 1. ✓ System and Agent Workflow section

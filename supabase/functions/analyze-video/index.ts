@@ -58,7 +58,13 @@ Deno.serve(async (req) => {
     }
 
     const analysisResult = analyzeN8nWorkflow(videoTitle, transcript, youtubeUrl);
-    const extractedPrompts = extractAndOptimizePrompts(transcript);
+    let extractedPrompts = extractAndOptimizePrompts(transcript);
+    
+    // If no prompts found, generate context-aware prompts
+    if (extractedPrompts.length === 0) {
+      const workflowAnalysis = analyzeWorkflowPurpose(videoTitle, transcript, analysisResult.nodes);
+      extractedPrompts = generateExtractedPromptsFormat(workflowAnalysis, analysisResult.nodes);
+    }
 
     const insertRes = await fetch(`${supabaseUrl}/rest/v1/video_analyses`, {
       method: 'POST',
@@ -373,26 +379,23 @@ function generateCleanPrompt(
   const aiPrompts = extractAIPromptsFromTranscript(transcript);
   
   if (aiPrompts.length === 0) {
-    // Show transcript sample when no prompts found
-    const transcriptSample = transcript ? transcript.substring(0, 800).trim() : '';
-    return `## N8N AI AGENT PROMPTS EXTRACTED
+    // Generate intelligent prompts based on workflow analysis
+    const workflowAnalysis = analyzeWorkflowPurpose(title, transcript, nodes);
+    const generatedPrompts = generateContextAwarePrompts(workflowAnalysis, nodes);
+    
+    return `## AI AGENT PROMPTS (GENERATED BASED ON WORKFLOW ANALYSIS)
 Source: ${sourceUrl}
 Title: ${title}
 ================================================================================
 
-⚠️ No specific AI agent prompts were detected in this video's transcript.
+Since no specific prompts were found in the video, here are AI agent prompts that would achieve the workflow objective:
 
-**Why this happens:**
-• Prompts may be shown on screen but not spoken aloud
-• The creator may describe prompts conceptually rather than read them verbatim
-• The video may focus on workflow setup rather than prompt configuration
-
-**Detected n8n components:** ${nodes.map((n: any) => n.name).join(', ') || 'None detected'}
+${generatedPrompts}
 
 ================================================================================
-TRANSCRIPT SAMPLE (for manual review):
---------------------------------------------------------------------------------
-${transcriptSample || 'No transcript available'}${transcript && transcript.length > 800 ? '\n\n[...transcript continues...]' : ''}
+**Workflow Analysis**: ${workflowAnalysis.purpose}
+**Detected Components**: ${nodes.map((n: any) => n.name).join(', ') || 'None detected'}
+**Confidence**: Generated based on title, transcript context, and detected nodes
 ================================================================================`;
   }
 
@@ -1144,4 +1147,250 @@ function enhanceDetail(prompt: string, type: string): string {
   ];
   
   return clean + additions.join('');
+}
+
+
+function analyzeWorkflowPurpose(title: string, transcript: string, nodes: object[]): { purpose: string; category: string; inputType: string; outputType: string } {
+  const content = `${title} ${transcript}`.toLowerCase();
+  const nodeNames = nodes.map((n: any) => n.name);
+  
+  // Detect workflow category
+  let category = 'general';
+  let purpose = 'automate tasks using AI';
+  let inputType = 'data';
+  let outputType = 'processed content';
+  
+  // Content/Social Media workflows
+  if (/viral|shorts|tiktok|instagram|reels|youtube|social media|content/i.test(content)) {
+    category = 'content_creation';
+    purpose = 'This workflow automates viral content creation for social media platforms';
+    inputType = 'content ideas or raw text';
+    outputType = 'optimized social media posts';
+  }
+  // Lead/CRM workflows
+  else if (/lead|crm|customer|sales|prospect|pipeline/i.test(content)) {
+    category = 'lead_processing';
+    purpose = 'This workflow processes and qualifies leads automatically';
+    inputType = 'lead information';
+    outputType = 'qualified leads with scores';
+  }
+  // Email workflows
+  else if (/email|inbox|gmail|outlook|mail/i.test(content)) {
+    category = 'email_automation';
+    purpose = 'This workflow automates email processing and responses';
+    inputType = 'incoming emails';
+    outputType = 'categorized emails or automated responses';
+  }
+  // Data extraction workflows
+  else if (/extract|scrape|parse|data|document/i.test(content)) {
+    category = 'data_extraction';
+    purpose = 'This workflow extracts and processes data from various sources';
+    inputType = 'raw documents or web pages';
+    outputType = 'structured data';
+  }
+  // Customer support workflows
+  else if (/support|ticket|help|customer service|chat/i.test(content)) {
+    category = 'customer_support';
+    purpose = 'This workflow handles customer support queries automatically';
+    inputType = 'support tickets or messages';
+    outputType = 'responses or ticket routing';
+  }
+  // Meeting/Calendar workflows
+  else if (/meeting|calendar|schedule|appointment|booking/i.test(content)) {
+    category = 'scheduling';
+    purpose = 'This workflow manages scheduling and meeting automation';
+    inputType = 'meeting requests or transcripts';
+    outputType = 'scheduled events or meeting summaries';
+  }
+  // Research workflows
+  else if (/research|analyze|report|summarize|news/i.test(content)) {
+    category = 'research';
+    purpose = 'This workflow automates research and analysis tasks';
+    inputType = 'topics or documents';
+    outputType = 'research summaries or reports';
+  }
+  // Ecommerce workflows
+  else if (/product|ecommerce|shop|store|inventory|order/i.test(content)) {
+    category = 'ecommerce';
+    purpose = 'This workflow automates ecommerce operations';
+    inputType = 'product data or orders';
+    outputType = 'processed orders or product descriptions';
+  }
+  // Node-based inference
+  else if (nodeNames.includes('OpenAI') || nodeNames.includes('AI Agent')) {
+    purpose = 'This workflow uses AI to process and transform data';
+  }
+  
+  return { purpose, category, inputType, outputType };
+}
+
+function generateContextAwarePrompts(analysis: { purpose: string; category: string; inputType: string; outputType: string }, nodes: object[]): string {
+  const prompts: string[] = [];
+  const nodeNames = nodes.map((n: any) => n.name);
+  const hasOpenAI = nodeNames.includes('OpenAI');
+  
+  switch (analysis.category) {
+    case 'content_creation':
+      prompts.push(`### OpenAI Node Prompt (Viral Content Generator):
+"You are a viral content specialist. Analyze the input content and create compelling short-form video scripts optimized for virality. Focus on: 1) Hook within first 3 seconds, 2) Trending topics/pain points, 3) Clear call-to-action, 4) Platform-specific optimization (TikTok, Instagram Reels, YouTube Shorts). Return JSON with script, hashtags, and posting strategy."
+
+### AI Agent Node Prompt (Content Optimizer):
+"Your task is to enhance social media content for maximum engagement. Analyze the content and optimize it for viral potential by: 1) Adding emotional triggers, 2) Improving readability, 3) Suggesting visual elements, 4) Providing posting timing recommendations. Return optimized content with engagement score."`);
+      break;
+      
+    case 'lead_processing':
+      prompts.push(`### OpenAI Node Prompt (Lead Qualifier):
+"You are an expert sales analyst. Analyze the incoming lead data and provide a qualification score (1-100) based on: 1) Company size and industry fit, 2) Budget indicators, 3) Timeline urgency, 4) Decision-maker authority. Return JSON with score, reasoning, and recommended follow-up action."
+
+### AI Agent Node Prompt (Lead Router):
+"Your task is to route qualified leads to the appropriate sales team member. Based on the lead's industry, deal size, and location, determine the best team member to handle this prospect. Provide routing decision with rationale."`);
+      break;
+      
+    case 'email_automation':
+      prompts.push(`### OpenAI Node Prompt (Email Classifier):
+"You are an intelligent email assistant. Analyze the incoming email and classify it into categories: urgent, follow-up, informational, spam, or action-required. Extract key entities: sender intent, deadline mentions, and required actions. Return JSON with classification, priority score (1-5), and suggested response type."
+
+### AI Agent Node Prompt (Email Responder):
+"Your task is to draft professional email responses. Based on the email classification and context, generate an appropriate response that: 1) Acknowledges the sender's message, 2) Addresses their primary concern, 3) Provides next steps if applicable. Match the tone and formality of the original email."`);
+      break;
+      
+    case 'data_extraction':
+      prompts.push(`### OpenAI Node Prompt (Data Extractor):
+"You are a data extraction specialist. Parse the input document and extract all structured information including: names, dates, amounts, addresses, and key entities. Return data in clean JSON format with field names, values, and confidence scores for each extraction."
+
+### AI Agent Node Prompt (Data Validator):
+"Your task is to validate extracted data for accuracy and completeness. Check for: 1) Format consistency, 2) Logical errors, 3) Missing required fields, 4) Duplicate entries. Flag any issues and suggest corrections."`);
+      break;
+      
+    case 'customer_support':
+      prompts.push(`### OpenAI Node Prompt (Support Classifier):
+"You are a customer support AI. Analyze the support ticket and: 1) Classify the issue type (technical, billing, general inquiry), 2) Determine sentiment (positive, neutral, frustrated, angry), 3) Assess urgency level (low, medium, high, critical), 4) Extract key product/service mentioned. Return structured JSON for routing."
+
+### AI Agent Node Prompt (Response Generator):
+"Your task is to generate helpful support responses. Based on the ticket classification and company knowledge base, craft a response that: 1) Shows empathy for the customer's situation, 2) Provides a clear solution or next steps, 3) Offers additional help. Use a friendly, professional tone."`);
+      break;
+      
+    case 'scheduling':
+      prompts.push(`### OpenAI Node Prompt (Meeting Summarizer):
+"You are a meeting assistant. Analyze the meeting transcript and extract: 1) Key discussion points, 2) Decisions made, 3) Action items with owners and deadlines, 4) Follow-up meetings needed. Return structured JSON with clear, actionable items."
+
+### AI Agent Node Prompt (Schedule Optimizer):
+"Your task is to find optimal meeting times. Based on participant availability and meeting priority, suggest the best time slots that: 1) Minimize scheduling conflicts, 2) Respect time zones, 3) Avoid back-to-back meetings. Provide top 3 options with reasoning."`);
+      break;
+      
+    case 'research':
+      prompts.push(`### OpenAI Node Prompt (Research Analyzer):
+"You are a research analyst. Analyze the provided content and generate a comprehensive summary including: 1) Key findings and insights, 2) Important statistics and data points, 3) Trends and patterns, 4) Actionable recommendations. Structure output with executive summary followed by detailed sections."
+
+### AI Agent Node Prompt (Report Generator):
+"Your task is to compile research findings into a professional report. Organize the information with: 1) Executive summary, 2) Methodology, 3) Key findings, 4) Conclusions and recommendations. Use clear headings and bullet points for readability."`);
+      break;
+      
+    case 'ecommerce':
+      prompts.push(`### OpenAI Node Prompt (Product Describer):
+"You are an ecommerce copywriter. Generate compelling product descriptions that: 1) Highlight key features and benefits, 2) Include SEO-friendly keywords, 3) Address common customer questions, 4) Create urgency and desire. Return JSON with short description, full description, and meta tags."
+
+### AI Agent Node Prompt (Order Processor):
+"Your task is to process incoming orders and: 1) Validate order details, 2) Check inventory availability, 3) Calculate shipping options, 4) Flag any issues (payment, address, stock). Return order status with any required actions."`);
+      break;
+      
+    default:
+      prompts.push(`### OpenAI Node Prompt (General Processor):
+"You are an AI assistant for workflow automation. Process the incoming ${analysis.inputType} and transform it into ${analysis.outputType}. Ensure accuracy, maintain data integrity, and format output as clean JSON for downstream processing."
+
+### AI Agent Node Prompt (Task Executor):
+"Your task is to execute the workflow objective: ${analysis.purpose}. Analyze the input, apply appropriate transformations, and return well-structured results. Handle edge cases gracefully and provide clear error messages when needed."`);
+  }
+  
+  // Add n8n-specific tips
+  prompts.push(`
+### n8n Integration Tips:
+- Use \`{{$json.fieldName}}\` to reference input data dynamically
+- Add \`{{$now}}\` for timestamps in your prompts
+- Use \`{{$workflow.name}}\` to reference workflow context
+- Set appropriate temperature (0.3-0.5 for precise tasks, 0.7-0.9 for creative tasks)`);
+  
+  return prompts.join('\n\n');
+}
+
+
+function generateExtractedPromptsFormat(analysis: { purpose: string; category: string; inputType: string; outputType: string }, nodes: object[]): any[] {
+  const prompts: any[] = [];
+  
+  const promptTemplates: { [key: string]: Array<{nodeType: string, field: string, text: string}> } = {
+    'content_creation': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are a viral content specialist. Analyze the input content and create compelling short-form video scripts optimized for virality. Focus on: 1) Hook within first 3 seconds, 2) Trending topics/pain points, 3) Clear call-to-action, 4) Platform-specific optimization (TikTok, Instagram Reels, YouTube Shorts). Return JSON with script, hashtags, and posting strategy.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to enhance social media content for maximum engagement. Analyze the content and optimize it for viral potential by: 1) Adding emotional triggers, 2) Improving readability, 3) Suggesting visual elements, 4) Providing posting timing recommendations. Return optimized content with engagement score.' }
+    ],
+    'lead_processing': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are an expert sales analyst. Analyze the incoming lead data and provide a qualification score (1-100) based on: 1) Company size and industry fit, 2) Budget indicators, 3) Timeline urgency, 4) Decision-maker authority. Return JSON with score, reasoning, and recommended follow-up action.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to route qualified leads to the appropriate sales team member. Based on the lead\'s industry, deal size, and location, determine the best team member to handle this prospect. Provide routing decision with rationale.' }
+    ],
+    'email_automation': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are an intelligent email assistant. Analyze the incoming email and classify it into categories: urgent, follow-up, informational, spam, or action-required. Extract key entities: sender intent, deadline mentions, and required actions. Return JSON with classification, priority score (1-5), and suggested response type.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to draft professional email responses. Based on the email classification and context, generate an appropriate response that: 1) Acknowledges the sender\'s message, 2) Addresses their primary concern, 3) Provides next steps if applicable. Match the tone and formality of the original email.' }
+    ],
+    'data_extraction': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are a data extraction specialist. Parse the input document and extract all structured information including: names, dates, amounts, addresses, and key entities. Return data in clean JSON format with field names, values, and confidence scores for each extraction.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to validate extracted data for accuracy and completeness. Check for: 1) Format consistency, 2) Logical errors, 3) Missing required fields, 4) Duplicate entries. Flag any issues and suggest corrections.' }
+    ],
+    'customer_support': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are a customer support AI. Analyze the support ticket and: 1) Classify the issue type (technical, billing, general inquiry), 2) Determine sentiment (positive, neutral, frustrated, angry), 3) Assess urgency level (low, medium, high, critical), 4) Extract key product/service mentioned. Return structured JSON for routing.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to generate helpful support responses. Based on the ticket classification and company knowledge base, craft a response that: 1) Shows empathy for the customer\'s situation, 2) Provides a clear solution or next steps, 3) Offers additional help. Use a friendly, professional tone.' }
+    ],
+    'scheduling': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are a meeting assistant. Analyze the meeting transcript and extract: 1) Key discussion points, 2) Decisions made, 3) Action items with owners and deadlines, 4) Follow-up meetings needed. Return structured JSON with clear, actionable items.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to find optimal meeting times. Based on participant availability and meeting priority, suggest the best time slots that: 1) Minimize scheduling conflicts, 2) Respect time zones, 3) Avoid back-to-back meetings. Provide top 3 options with reasoning.' }
+    ],
+    'research': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are a research analyst. Analyze the provided content and generate a comprehensive summary including: 1) Key findings and insights, 2) Important statistics and data points, 3) Trends and patterns, 4) Actionable recommendations. Structure output with executive summary followed by detailed sections.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to compile research findings into a professional report. Organize the information with: 1) Executive summary, 2) Methodology, 3) Key findings, 4) Conclusions and recommendations. Use clear headings and bullet points for readability.' }
+    ],
+    'ecommerce': [
+      { nodeType: 'OpenAI', field: 'system_message', text: 'You are an ecommerce copywriter. Generate compelling product descriptions that: 1) Highlight key features and benefits, 2) Include SEO-friendly keywords, 3) Address common customer questions, 4) Create urgency and desire. Return JSON with short description, full description, and meta tags.' },
+      { nodeType: 'AI Agent', field: 'instructions', text: 'Your task is to process incoming orders and: 1) Validate order details, 2) Check inventory availability, 3) Calculate shipping options, 4) Flag any issues (payment, address, stock). Return order status with any required actions.' }
+    ],
+    'general': [
+      { nodeType: 'OpenAI', field: 'system_message', text: `You are an AI assistant for workflow automation. Process the incoming ${analysis.inputType} and transform it into ${analysis.outputType}. Ensure accuracy, maintain data integrity, and format output as clean JSON for downstream processing.` },
+      { nodeType: 'AI Agent', field: 'instructions', text: `Your task is to execute the workflow objective: ${analysis.purpose}. Analyze the input, apply appropriate transformations, and return well-structured results. Handle edge cases gracefully and provide clear error messages when needed.` }
+    ]
+  };
+  
+  const templates = promptTemplates[analysis.category] || promptTemplates['general'];
+  
+  for (const template of templates) {
+    prompts.push({
+      original: template.text,
+      nodeType: template.nodeType,
+      field: template.field,
+      context: `Generated based on workflow analysis: ${analysis.purpose}`,
+      optimized: {
+        text: template.text,
+        quality_score: 85,
+        n8n_optimized: `${template.text}\n\nInput: {{$json}}`,
+        improvements: [
+          'Add {{$json.fieldName}} for dynamic n8n data',
+          'Customize for your specific use case'
+        ],
+        enhancements: null
+      }
+    });
+  }
+  
+  // Add n8n tips as a special entry
+  prompts.push({
+    original: 'n8n Integration Tips:\n• Use {{$json.fieldName}} to reference input data dynamically\n• Add {{$now}} for timestamps in your prompts\n• Use {{$workflow.name}} to reference workflow context\n• Set temperature: 0.3-0.5 for precise tasks, 0.7-0.9 for creative tasks',
+    nodeType: 'Tips',
+    field: 'n8n_expressions',
+    context: 'Best practices for n8n AI node configuration',
+    optimized: {
+      text: 'n8n expression reference',
+      quality_score: 100,
+      n8n_optimized: null,
+      improvements: [],
+      enhancements: null
+    }
+  });
+  
+  return prompts;
 }
