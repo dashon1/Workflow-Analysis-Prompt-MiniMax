@@ -17,7 +17,6 @@ Deno.serve(async (req) => {
       throw new Error('YouTube URL is required');
     }
 
-    // Extract video ID
     const videoId = extractVideoId(youtubeUrl);
     if (!videoId) {
       throw new Error('Invalid YouTube URL');
@@ -30,7 +29,6 @@ Deno.serve(async (req) => {
       throw new Error('Missing Supabase configuration');
     }
 
-    // Fetch video info from YouTube oEmbed API
     const oembedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`;
     const oembedRes = await fetch(oembedUrl);
     
@@ -45,7 +43,6 @@ Deno.serve(async (req) => {
       thumbnailUrl = oembedData.thumbnail_url || thumbnailUrl;
     }
 
-    // Fetch transcript using YouTube transcript API
     let transcript = '';
     try {
       transcript = await fetchTranscript(videoId);
@@ -54,10 +51,8 @@ Deno.serve(async (req) => {
       transcript = '';
     }
 
-    // Analyze the video content and generate n8n workflow prompt
-    const analysisResult = analyzeN8nWorkflow(videoTitle, transcript);
+    const analysisResult = analyzeN8nWorkflow(videoTitle, transcript, youtubeUrl);
 
-    // Save to database
     const insertRes = await fetch(`${supabaseUrl}/rest/v1/video_analyses`, {
       method: 'POST',
       headers: {
@@ -121,7 +116,6 @@ function extractVideoId(url: string): string | null {
 }
 
 async function fetchTranscript(videoId: string): Promise<string> {
-  // Fetch YouTube page to get transcript data
   const pageUrl = `https://www.youtube.com/watch?v=${videoId}`;
   const pageRes = await fetch(pageUrl, {
     headers: {
@@ -133,7 +127,6 @@ async function fetchTranscript(videoId: string): Promise<string> {
   
   const html = await pageRes.text();
   
-  // Extract captions URL from page data
   const captionMatch = html.match(/"captionTracks":\s*\[(.*?)\]/);
   if (!captionMatch) return '';
   
@@ -142,18 +135,15 @@ async function fetchTranscript(videoId: string): Promise<string> {
   
   const captionUrl = captionUrlMatch[1].replace(/\\u0026/g, '&');
   
-  // Fetch caption data
   const captionRes = await fetch(captionUrl);
   if (!captionRes.ok) return '';
   
   const captionXml = await captionRes.text();
   
-  // Parse transcript from XML using regex (no DOMParser in Deno)
   const textMatches = captionXml.matchAll(/<text[^>]*>(.*?)<\/text>/gs);
   const texts: string[] = [];
   for (const match of textMatches) {
     let text = match[1];
-    // Decode HTML entities
     text = text.replace(/&amp;/g, '&')
                .replace(/&lt;/g, '<')
                .replace(/&gt;/g, '>')
@@ -166,29 +156,31 @@ async function fetchTranscript(videoId: string): Promise<string> {
   return texts.join(' ');
 }
 
-function analyzeN8nWorkflow(title: string, transcript: string): { prompt: string; nodes: object[] } {
+function analyzeN8nWorkflow(title: string, transcript: string, sourceUrl: string): { prompt: string; nodes: object[] } {
   const content = `${title} ${transcript}`.toLowerCase();
   
-  // Detect n8n nodes and patterns
   const detectedNodes: object[] = [];
   const nodePatterns: { [key: string]: string[] } = {
     'Webhook': ['webhook', 'trigger', 'http trigger', 'incoming webhook'],
-    'HTTP Request': ['http request', 'api call', 'fetch', 'rest api', 'get request', 'post request'],
-    'Set': ['set node', 'set values', 'map data', 'transform'],
-    'IF': ['if node', 'condition', 'conditional', 'branch', 'switch'],
-    'Function': ['function node', 'code node', 'javascript', 'custom code'],
+    'HTTP Request': ['http request', 'api call', 'fetch', 'rest api', 'get request', 'post request', 'endpoint'],
+    'Set': ['set node', 'set values', 'map data', 'transform', 'mapping'],
+    'IF': ['if node', 'condition', 'conditional', 'branch', 'switch', 'routing'],
+    'Function': ['function node', 'code node', 'javascript', 'custom code', 'script'],
     'Merge': ['merge', 'combine', 'join data'],
-    'Split In Batches': ['batch', 'split', 'loop', 'iterate'],
+    'Split In Batches': ['batch', 'split', 'loop', 'iterate', 'for each'],
     'Google Sheets': ['google sheets', 'spreadsheet', 'gsheet'],
     'Slack': ['slack', 'slack message', 'slack notification'],
-    'OpenAI': ['openai', 'gpt', 'chatgpt', 'ai', 'llm', 'language model'],
-    'Email': ['email', 'smtp', 'send email', 'gmail'],
+    'OpenAI': ['openai', 'gpt', 'chatgpt', 'ai', 'llm', 'language model', 'claude', 'anthropic'],
+    'Email': ['email', 'smtp', 'send email', 'gmail', 'sendgrid'],
     'Airtable': ['airtable', 'airtable base'],
     'Notion': ['notion', 'notion database'],
     'Discord': ['discord', 'discord bot'],
     'Telegram': ['telegram', 'telegram bot'],
-    'Schedule': ['schedule', 'cron', 'interval', 'timer'],
-    'Database': ['database', 'postgres', 'mysql', 'mongodb', 'sql'],
+    'Schedule': ['schedule', 'cron', 'interval', 'timer', 'scheduled'],
+    'Database': ['database', 'postgres', 'mysql', 'mongodb', 'sql', 'supabase'],
+    'Wait': ['wait', 'delay', 'pause'],
+    'Switch': ['switch', 'router', 'routing'],
+    'Execute Workflow': ['sub-workflow', 'execute workflow', 'child workflow'],
   };
 
   for (const [nodeName, keywords] of Object.entries(nodePatterns)) {
@@ -200,130 +192,422 @@ function analyzeN8nWorkflow(title: string, transcript: string): { prompt: string
     }
   }
 
-  // Generate comprehensive implementation prompt
-  const nodesList = detectedNodes.map((n: any) => n.name).join(', ');
-  
-  let prompt = `# n8n Workflow Implementation Guide
+  // Detect APIs and services
+  const apiPatterns = detectAPIs(content);
+  const authRequirements = detectAuthRequirements(content);
+  const dataTransformations = detectDataTransformations(content);
 
-## Overview
-Based on the video "${title}", here is a detailed implementation guide for recreating this n8n workflow.
-
-## Detected Components
-${detectedNodes.length > 0 ? detectedNodes.map((n: any) => `- **${n.name}** (detected from: "${n.detected}")`).join('\n') : '- No specific n8n nodes detected. Manual configuration required.'}
-
-## Step-by-Step Implementation
-
-### 1. Initial Setup
-- Open n8n (self-hosted or n8n.cloud)
-- Create a new workflow
-- Name it appropriately based on the workflow purpose
-
-### 2. Workflow Structure
-${generateWorkflowSteps(detectedNodes)}
-
-### 3. Node Configuration Details
-${generateNodeConfigs(detectedNodes)}
-
-### 4. Testing Recommendations
-- Test each node individually before connecting
-- Use test data that matches your expected input format
-- Check execution logs for any errors
-- Verify data transformations at each step
-
-### 5. Best Practices
-- Add error handling nodes for production use
-- Use environment variables for sensitive credentials
-- Document your workflow with sticky notes
-- Set up proper retry logic for external API calls
-
-## Raw Transcript Reference
-${transcript ? transcript.substring(0, 2000) + (transcript.length > 2000 ? '...' : '') : 'No transcript available. Please review the video manually for detailed instructions.'}
-`;
+  const prompt = generateCleanPrompt(title, detectedNodes, apiPatterns, authRequirements, dataTransformations, transcript, sourceUrl);
 
   return { prompt, nodes: detectedNodes };
 }
 
-function generateWorkflowSteps(nodes: object[]): string {
-  if (nodes.length === 0) {
-    return `1. **Start Trigger**: Add your desired trigger node (Webhook, Schedule, or Manual)
-2. **Data Processing**: Add nodes for your specific use case
-3. **Output**: Configure your output destination`;
-  }
-
-  let steps = '';
-  let stepNum = 1;
-  
-  // Check for triggers first
-  const triggers = nodes.filter((n: any) => ['Webhook', 'Schedule'].includes(n.name));
-  if (triggers.length > 0) {
-    steps += `${stepNum}. **Trigger**: Start with ${triggers.map((t: any) => t.name).join(' or ')} node\n`;
-    stepNum++;
-  } else {
-    steps += `${stepNum}. **Trigger**: Add a trigger node (Webhook recommended for API-driven workflows)\n`;
-    stepNum++;
-  }
-
-  // Processing nodes
-  const processingNodes = nodes.filter((n: any) => ['Set', 'Function', 'IF', 'Merge', 'Split In Batches'].includes(n.name));
-  if (processingNodes.length > 0) {
-    steps += `${stepNum}. **Data Processing**: Use ${processingNodes.map((p: any) => p.name).join(', ')} for data transformation\n`;
-    stepNum++;
-  }
-
-  // Integration nodes
-  const integrations = nodes.filter((n: any) => !['Webhook', 'Schedule', 'Set', 'Function', 'IF', 'Merge', 'Split In Batches'].includes(n.name));
-  for (const integration of integrations) {
-    steps += `${stepNum}. **${(integration as any).name}**: Configure ${(integration as any).name} integration\n`;
-    stepNum++;
-  }
-
-  return steps;
-}
-
-function generateNodeConfigs(nodes: object[]): string {
-  if (nodes.length === 0) {
-    return 'Configure nodes based on your specific requirements. Refer to n8n documentation for detailed node setup.';
-  }
-
-  const configs: { [key: string]: string } = {
-    'Webhook': `**Webhook Node**:
-- HTTP Method: POST (or GET based on your needs)
-- Path: /your-webhook-path
-- Authentication: Configure if needed`,
-    'HTTP Request': `**HTTP Request Node**:
-- Method: Set based on API requirements
-- URL: Your target API endpoint
-- Authentication: Add API key or OAuth as needed
-- Headers: Set Content-Type and other required headers`,
-    'Set': `**Set Node**:
-- Mode: Manual Mapping or JSON
-- Map your input fields to output fields
-- Use expressions for dynamic values`,
-    'IF': `**IF Node**:
-- Add conditions to route data
-- Configure true/false branches
-- Use expressions like {{ $json.field }} for comparisons`,
-    'Function': `**Function Node**:
-- Write JavaScript code for custom logic
-- Access input data via items
-- Return modified items array`,
-    'OpenAI': `**OpenAI Node**:
-- Resource: Chat or Text
-- Model: gpt-4 or gpt-3.5-turbo
-- Configure your prompt template
-- Set temperature and max tokens`,
-    'Google Sheets': `**Google Sheets Node**:
-- Connect your Google account
-- Select spreadsheet and sheet
-- Choose operation (Read/Append/Update)`,
-    'Slack': `**Slack Node**:
-- Connect Slack workspace
-- Select channel
-- Configure message format`,
-    'Schedule': `**Schedule Trigger**:
-- Set interval (minutes, hours, days)
-- Configure cron expression for complex schedules`,
+function detectAPIs(content: string): string[] {
+  const apis: string[] = [];
+  const apiKeywords: { [key: string]: string } = {
+    'REST API': 'rest api|restful|api endpoint',
+    'GraphQL': 'graphql|graph ql',
+    'Webhook': 'webhook|callback url',
+    'OAuth': 'oauth|authorization',
+    'OpenAI API': 'openai api|gpt api|chatgpt api',
+    'Stripe API': 'stripe|payment api',
+    'Twilio': 'twilio|sms api',
+    'SendGrid': 'sendgrid|email api',
+    'AWS': 'aws|amazon web services|s3|lambda',
+    'Google API': 'google api|google cloud',
   };
 
-  return nodes.map((n: any) => configs[n.name] || `**${n.name}**: Configure according to n8n documentation`).join('\n\n');
+  for (const [api, pattern] of Object.entries(apiKeywords)) {
+    if (new RegExp(pattern).test(content)) {
+      apis.push(api);
+    }
+  }
+  return apis;
+}
+
+function detectAuthRequirements(content: string): string[] {
+  const auth: string[] = [];
+  const authKeywords = [
+    { name: 'API Key', pattern: /api.?key|apikey/i },
+    { name: 'OAuth 2.0', pattern: /oauth|authorization code|access token/i },
+    { name: 'Bearer Token', pattern: /bearer|jwt|json web token/i },
+    { name: 'Basic Auth', pattern: /basic auth|username.?password/i },
+    { name: 'Credentials', pattern: /credentials|secret|client.?id/i },
+  ];
+
+  for (const { name, pattern } of authKeywords) {
+    if (pattern.test(content)) {
+      auth.push(name);
+    }
+  }
+  return auth;
+}
+
+function detectDataTransformations(content: string): string[] {
+  const transforms: string[] = [];
+  const transformKeywords = [
+    { name: 'JSON Parsing', pattern: /json|parse|stringify/i },
+    { name: 'Data Mapping', pattern: /map|mapping|transform/i },
+    { name: 'Filtering', pattern: /filter|where|condition/i },
+    { name: 'Aggregation', pattern: /aggregate|sum|count|group/i },
+    { name: 'String Manipulation', pattern: /concat|split|replace|substring/i },
+    { name: 'Date Formatting', pattern: /date|timestamp|format/i },
+  ];
+
+  for (const { name, pattern } of transformKeywords) {
+    if (pattern.test(content)) {
+      transforms.push(name);
+    }
+  }
+  return transforms;
+}
+
+function generateCleanPrompt(
+  title: string,
+  nodes: object[],
+  apis: string[],
+  auth: string[],
+  transforms: string[],
+  transcript: string,
+  sourceUrl: string
+): string {
+  const nodeNames = nodes.map((n: any) => n.name);
+  const hasTrigger = nodeNames.some(n => ['Webhook', 'Schedule'].includes(n));
+  const hasProcessing = nodeNames.some(n => ['Set', 'Function', 'IF', 'Merge', 'Split In Batches'].includes(n));
+  const hasIntegrations = nodeNames.some(n => !['Webhook', 'Schedule', 'Set', 'Function', 'IF', 'Merge', 'Split In Batches', 'Wait'].includes(n));
+
+  return `================================================================================
+n8n WORKFLOW IMPLEMENTATION PROMPT
+================================================================================
+Source: ${sourceUrl}
+Title: ${title}
+================================================================================
+
+## 1. WORKFLOW PURPOSE AND OVERVIEW
+
+Create an n8n workflow that replicates the automation demonstrated in the video "${title}".
+
+Primary Objective: Automate the process flow as shown in the video tutorial.
+${nodes.length > 0 ? `\nDetected Components: ${nodeNames.join(', ')}` : ''}
+
+--------------------------------------------------------------------------------
+
+## 2. SYSTEM AND AGENT WORKFLOW
+
+### System Workflow Overview
+\`\`\`
+[TRIGGER] --> [INPUT PROCESSING] --> [CORE LOGIC] --> [OUTPUT/ACTION]
+     |              |                     |                  |
+     v              v                     v                  v
+${hasTrigger ? 'Webhook/Schedule' : 'Manual Trigger'}    ${hasProcessing ? 'Data Transform' : 'Pass-through'}      ${hasIntegrations ? 'API Calls' : 'Logic'}       Result/Notify
+\`\`\`
+
+### Agent Workflow Steps
+1. INITIALIZATION
+   - Receive trigger event or scheduled execution
+   - Validate incoming data structure
+   - Initialize workflow variables
+
+2. DATA ACQUISITION
+   - Fetch required data from sources
+   - Parse and normalize input formats
+   - Handle missing or malformed data
+
+3. PROCESSING PIPELINE
+   - Apply business logic transformations
+   - Route data based on conditions
+   - Execute parallel processing where applicable
+
+4. INTEGRATION EXECUTION
+   - Call external APIs/services
+   - Handle rate limits and retries
+   - Process API responses
+
+5. OUTPUT DELIVERY
+   - Format final results
+   - Send notifications/updates
+   - Log execution status
+
+### Task Delegation Patterns
+- Sequential: Trigger -> Process -> Output
+- Parallel: Split data -> Process concurrently -> Merge results
+- Conditional: Evaluate -> Route to appropriate handler
+
+### Communication Flows
+- Inbound: Webhook receives external data
+- Processing: Nodes pass data via $json and $node references
+- Outbound: HTTP requests, notifications, database writes
+
+--------------------------------------------------------------------------------
+
+## 3. TRIGGER CONFIGURATION
+
+${hasTrigger ? generateTriggerConfig(nodes) : `Trigger Type: Manual or Webhook (recommended)
+
+Configuration:
+- Add Webhook node as entry point
+- HTTP Method: POST
+- Path: /workflow-trigger
+- Response Mode: When Last Node Finishes
+- Authentication: Header Auth or None (configure based on security needs)`}
+
+--------------------------------------------------------------------------------
+
+## 4. NODE CONFIGURATIONS AND CONNECTIONS
+
+${generateNodeConnectionsClean(nodes)}
+
+--------------------------------------------------------------------------------
+
+## 5. API ENDPOINTS AND SERVICES
+
+${apis.length > 0 ? apis.map(api => `- ${api}`).join('\n') : '- Configure based on your specific integration requirements'}
+
+Required External Services:
+${nodeNames.includes('OpenAI') ? '- OpenAI API (GPT models)\n' : ''}${nodeNames.includes('Google Sheets') ? '- Google Sheets API\n' : ''}${nodeNames.includes('Slack') ? '- Slack API\n' : ''}${nodeNames.includes('Email') ? '- SMTP/Email Service\n' : ''}${nodeNames.includes('Database') ? '- Database Connection\n' : ''}- Add other services as demonstrated in video
+
+--------------------------------------------------------------------------------
+
+## 6. AUTHENTICATION REQUIREMENTS
+
+${auth.length > 0 ? auth.map(a => `- ${a}: Configure in n8n Credentials`).join('\n') : `- API Key: Store in n8n Credentials manager
+- OAuth: Set up OAuth2 credentials if required
+- Configure all sensitive data as credentials, not hardcoded`}
+
+Security Best Practices:
+- Never expose credentials in workflow
+- Use environment variables for sensitive data
+- Implement proper error handling for auth failures
+
+--------------------------------------------------------------------------------
+
+## 7. DATA TRANSFORMATIONS
+
+${transforms.length > 0 ? transforms.map(t => `- ${t}`).join('\n') : `- JSON parsing and manipulation
+- Field mapping between nodes
+- Data type conversions`}
+
+Expression Examples:
+\`\`\`
+{{ $json.fieldName }}           // Access current item field
+{{ $node["NodeName"].json }}    // Access specific node output
+{{ $items().length }}           // Count items
+{{ DateTime.now().toISO() }}    // Current timestamp
+\`\`\`
+
+--------------------------------------------------------------------------------
+
+## 8. IMPLEMENTATION PROMPT
+
+Copy the following prompt to implement this workflow:
+
+---
+
+Create an n8n workflow with the following specifications:
+
+WORKFLOW NAME: ${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}
+
+NODES REQUIRED:
+${nodes.length > 0 ? nodes.map((n: any, i: number) => `${i + 1}. ${n.name}`).join('\n') : '1. Webhook (trigger)\n2. Set (data processing)\n3. HTTP Request (API calls)\n4. Respond to Webhook (output)'}
+
+WORKFLOW FLOW:
+${generateFlowDescription(nodes)}
+
+CONFIGURATION DETAILS:
+${generateConfigDetails(nodes)}
+
+ERROR HANDLING:
+- Add Error Trigger node to catch failures
+- Implement retry logic for HTTP requests (3 retries, exponential backoff)
+- Send notification on critical failures
+
+TESTING STEPS:
+1. Deploy workflow and copy webhook URL
+2. Send test request with sample data
+3. Verify each node executes correctly
+4. Check output matches expected format
+
+---
+
+${transcript ? `
+--------------------------------------------------------------------------------
+
+## REFERENCE: VIDEO TRANSCRIPT
+
+${transcript.substring(0, 3000)}${transcript.length > 3000 ? '\n\n[Transcript truncated...]' : ''}
+` : ''}
+================================================================================
+END OF IMPLEMENTATION PROMPT
+================================================================================`;
+}
+
+function generateTriggerConfig(nodes: object[]): string {
+  const nodeNames = nodes.map((n: any) => n.name);
+  
+  if (nodeNames.includes('Webhook')) {
+    return `Trigger Type: Webhook
+
+Configuration:
+- HTTP Method: POST
+- Path: /your-workflow-path
+- Response Mode: When Last Node Finishes
+- Authentication: Configure as needed (Header Auth, Basic Auth, or None)
+
+Example Webhook URL: https://your-n8n-instance.com/webhook/your-workflow-path`;
+  }
+  
+  if (nodeNames.includes('Schedule')) {
+    return `Trigger Type: Schedule
+
+Configuration:
+- Mode: Interval or Cron
+- Interval Example: Every 5 minutes
+- Cron Example: 0 9 * * * (daily at 9 AM)`;
+  }
+  
+  return `Trigger Type: Manual/Webhook
+
+Configuration:
+- Add appropriate trigger based on use case
+- Webhook for external triggers
+- Schedule for recurring tasks`;
+}
+
+function generateNodeConnectionsClean(nodes: object[]): string {
+  if (nodes.length === 0) {
+    return `Node Chain:
+1. [Trigger] --> 2. [Process] --> 3. [Output]
+
+Configure nodes based on specific workflow requirements from the video.`;
+  }
+
+  const nodeNames = nodes.map((n: any) => n.name);
+  let config = 'Node Chain:\n';
+  
+  // Build ordered chain
+  const orderedNodes: string[] = [];
+  
+  // Triggers first
+  if (nodeNames.includes('Webhook')) orderedNodes.push('Webhook');
+  if (nodeNames.includes('Schedule')) orderedNodes.push('Schedule');
+  if (orderedNodes.length === 0) orderedNodes.push('Manual Trigger');
+  
+  // Processing nodes
+  if (nodeNames.includes('Set')) orderedNodes.push('Set');
+  if (nodeNames.includes('Function')) orderedNodes.push('Function');
+  if (nodeNames.includes('IF')) orderedNodes.push('IF');
+  
+  // Integration nodes
+  const integrations = nodeNames.filter(n => 
+    !['Webhook', 'Schedule', 'Set', 'Function', 'IF', 'Merge', 'Split In Batches', 'Wait'].includes(n)
+  );
+  orderedNodes.push(...integrations);
+  
+  // Build chain visual
+  config += orderedNodes.map((n, i) => `${i + 1}. [${n}]`).join(' --> ');
+  config += '\n\nNode Details:\n';
+  
+  nodes.forEach((node: any, i: number) => {
+    config += `\n${i + 1}. ${node.name}
+   - Detected keyword: "${node.detected}"
+   - Purpose: ${getNodePurpose(node.name)}`;
+  });
+  
+  return config;
+}
+
+function getNodePurpose(nodeName: string): string {
+  const purposes: { [key: string]: string } = {
+    'Webhook': 'Receive incoming HTTP requests',
+    'Schedule': 'Trigger workflow on schedule',
+    'HTTP Request': 'Make external API calls',
+    'Set': 'Transform and map data fields',
+    'IF': 'Conditional routing based on data',
+    'Function': 'Custom JavaScript logic',
+    'Merge': 'Combine data from multiple branches',
+    'Split In Batches': 'Process items in batches',
+    'OpenAI': 'AI/LLM processing',
+    'Google Sheets': 'Read/write spreadsheet data',
+    'Slack': 'Send Slack notifications',
+    'Email': 'Send email messages',
+    'Database': 'Database operations',
+    'Notion': 'Notion database operations',
+    'Airtable': 'Airtable operations',
+    'Discord': 'Discord messaging',
+    'Telegram': 'Telegram bot operations',
+  };
+  return purposes[nodeName] || 'Configure based on requirements';
+}
+
+function generateFlowDescription(nodes: object[]): string {
+  if (nodes.length === 0) {
+    return `1. Trigger receives input
+2. Process and transform data
+3. Execute main logic
+4. Output results`;
+  }
+
+  const steps: string[] = [];
+  const nodeNames = nodes.map((n: any) => n.name);
+  
+  if (nodeNames.includes('Webhook') || nodeNames.includes('Schedule')) {
+    steps.push('Trigger activates workflow');
+  } else {
+    steps.push('Manual trigger or webhook starts flow');
+  }
+  
+  if (nodeNames.includes('Set') || nodeNames.includes('Function')) {
+    steps.push('Data is processed and transformed');
+  }
+  
+  if (nodeNames.includes('IF')) {
+    steps.push('Conditional logic routes data');
+  }
+  
+  const integrations = nodeNames.filter(n => 
+    !['Webhook', 'Schedule', 'Set', 'Function', 'IF', 'Merge', 'Split In Batches', 'Wait'].includes(n)
+  );
+  
+  integrations.forEach(int => {
+    steps.push(`${int} integration executes`);
+  });
+  
+  steps.push('Workflow completes with output');
+  
+  return steps.map((s, i) => `${i + 1}. ${s}`).join('\n');
+}
+
+function generateConfigDetails(nodes: object[]): string {
+  const details: string[] = [];
+  
+  nodes.forEach((node: any) => {
+    switch (node.name) {
+      case 'Webhook':
+        details.push('- Webhook: POST method, JSON body, configure response');
+        break;
+      case 'HTTP Request':
+        details.push('- HTTP Request: Set URL, method, headers, and body');
+        break;
+      case 'OpenAI':
+        details.push('- OpenAI: Select model (gpt-4/gpt-3.5-turbo), configure prompt');
+        break;
+      case 'Google Sheets':
+        details.push('- Google Sheets: Connect account, select spreadsheet/sheet');
+        break;
+      case 'Set':
+        details.push('- Set: Map input fields to output structure');
+        break;
+      case 'IF':
+        details.push('- IF: Define condition expressions for routing');
+        break;
+      default:
+        details.push(`- ${node.name}: Configure per documentation`);
+    }
+  });
+  
+  if (details.length === 0) {
+    details.push('- Configure each node based on video demonstration');
+  }
+  
+  return details.join('\n');
 }

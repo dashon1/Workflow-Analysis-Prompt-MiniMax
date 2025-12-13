@@ -1,7 +1,12 @@
 # N8N Workflow Video Analyzer Progress
 
-## Status: DEPLOYED
-URL: https://pl3lzyp3hvw3.space.minimax.io
+## Status: ENHANCED & DEPLOYED
+URL: https://1i0juzazbbpw.space.minimax.io
+
+## Enhancements Applied:
+- Added System and Agent Workflow section
+- Clean output format (no preamble)
+- Structured sections: Purpose, Agent Workflow, Triggers, Nodes, APIs, Auth, Transforms, Implementation Prompt
 - [x] Read design specs
 - [ ] Get Supabase secrets
 - [ ] Create DB tables
