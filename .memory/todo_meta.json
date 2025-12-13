@@ -3,9 +3,9 @@
     "Coordinator": {
       "1": {
         "id": "1",
-        "content": "Research n8n architecture and core features",
-        "details": "Analyze n8n's visual workflow builder, node system, integrations, and execution engine to understand core functionality requirements",
-        "status": "pending",
+        "content": "Build N8N Workflow Video Analyzer App",
+        "details": "Create an app that takes YouTube URL input, analyzes the video content to understand n8n workflows, and generates implementation prompts",
+        "status": "in_progress",
         "priority": "high"
       },
       "2": {
