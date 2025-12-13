@@ -620,117 +620,163 @@ function extractAndOptimizePrompts(transcript: string): any[] {
     return [];
   }
 
-  const result = {
-    n8n_node_prompts: [] as any[],
-    general_prompts: [] as any[]
-  };
+  const extractedPrompts: any[] = [];
+  const foundTexts = new Set<string>();
+
+  // DIRECT PROMPT EXTRACTION - Find actual prompts spoken in the video
+  // These patterns capture the literal text that would be entered into n8n nodes
   
-  // N8N AI NODE PROMPT PATTERNS - detect prompts configured in n8n nodes
-  const n8nNodePatterns = [
-    // OpenAI Node patterns
-    { pattern: /(?:openai|gpt|chatgpt)\s*(?:node|block)?[^.]*(?:prompt|message|system)[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'OpenAI', field: 'prompt' },
-    { pattern: /(?:in the|into|paste|enter|type|write)\s+(?:the\s+)?(?:openai|gpt|chatgpt)\s+(?:node)?[^.]*["']([^"']{20,600})["']/gi, nodeType: 'OpenAI', field: 'prompt' },
-    { pattern: /(?:system message|system prompt)\s*(?:is|as|to)?[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'OpenAI', field: 'system_message' },
-    { pattern: /(?:user message|user prompt)\s*(?:is|as)?[:\s]+["']?([^"'\n]{20,600})["']?/gi, nodeType: 'OpenAI', field: 'user_message' },
-    
-    // Claude/Anthropic Node patterns
-    { pattern: /(?:claude|anthropic)\s*(?:node|block)?[^.]*(?:prompt|message)[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'Claude', field: 'prompt' },
-    { pattern: /(?:in the|into|paste|enter)\s+(?:the\s+)?(?:claude|anthropic)\s+(?:node)?[^.]*["']([^"']{20,600})["']/gi, nodeType: 'Claude', field: 'prompt' },
-    
-    // AI Agent Node patterns
-    { pattern: /(?:ai agent|langchain|agent)\s*(?:node)?[^.]*(?:prompt|instruction|system)[:\s]+["']?([^"'\n]{20,800})["']?/gi, nodeType: 'AI Agent', field: 'agent_prompt' },
-    { pattern: /(?:agent\s+)?(?:system\s+)?(?:instructions?|prompt)[:\s]+["']([^"']{30,800})["']/gi, nodeType: 'AI Agent', field: 'instructions' },
-    
-    // Text Classifier Node
-    { pattern: /(?:text\s+)?classifier\s*(?:node)?[^.]*(?:prompt|categories)[:\s]+["']?([^"'\n]{15,400})["']?/gi, nodeType: 'Text Classifier', field: 'classifier_prompt' },
-    
-    // Summarization Node
-    { pattern: /(?:summar(?:y|ize|ization))\s*(?:node)?[^.]*(?:prompt|instruction)[:\s]+["']?([^"'\n]{15,400})["']?/gi, nodeType: 'Summarization', field: 'summary_prompt' },
-    
-    // Code/Function Node with AI
-    { pattern: /(?:code|function)\s+(?:node)?[^.]*(?:ai|gpt|openai)[^.]*["']([^"']{20,600})["']/gi, nodeType: 'Code (AI)', field: 'code_prompt' },
-    
-    // Generic n8n node prompt configuration
-    { pattern: /(?:paste|enter|type|add|put|configure)\s+(?:this|the)?\s*(?:prompt|message|text)?\s*(?:into|in|to)?\s*(?:the)?\s*(?:node|field)?[:\s]+["']([^"']{25,700})["']/gi, nodeType: 'Generic', field: 'prompt' },
-    { pattern: /(?:the\s+)?(?:prompt|message)\s+(?:field|input|box)?\s*(?:should|will)?\s*(?:be|contain|say|read)[:\s]+["']([^"']{25,700})["']/gi, nodeType: 'Generic', field: 'prompt' },
-  ];
+  // Pattern 1: "You are..." role definitions (very common in AI nodes)
+  const youArePattern = /you are (?:an? )?([^.]+(?:that|which|who)[^.]+\.[^.]*(?:\d\)|[a-z]\)|[-•])[^.]+)/gi;
+  let matches = transcript.matchAll(youArePattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'OpenAI', 'system_message', match.index || 0);
+  }
 
-  // N8N Node Parameter patterns
-  const n8nParamPatterns = [
-    { pattern: /(?:temperature|temp)\s*(?:is|to|at|=)?\s*([\d.]+)/gi, param: 'temperature' },
-    { pattern: /(?:model|using)\s*(?:is|=)?\s*(gpt-4|gpt-3\.5|claude-\d|text-davinci)/gi, param: 'model' },
-    { pattern: /(?:max\s*)?(?:tokens?)\s*(?:is|to|=)?\s*(\d+)/gi, param: 'max_tokens' },
-    { pattern: /(?:top[_\s]?p)\s*(?:is|to|=)?\s*([\d.]+)/gi, param: 'top_p' },
-  ];
-
-  const foundN8nPrompts = new Set<string>();
-  const foundParams: { [key: string]: string } = {};
-
-  // Extract n8n node prompts
-  n8nNodePatterns.forEach(({ pattern, nodeType, field }) => {
-    const matches = transcript.matchAll(pattern);
-    for (const match of matches) {
-      const extractedText = match[1]?.trim();
-      if (extractedText && extractedText.length >= 15) {
-        const normalized = extractedText.toLowerCase().substring(0, 100);
-        if (!foundN8nPrompts.has(normalized)) {
-          foundN8nPrompts.add(normalized);
-          result.n8n_node_prompts.push({
-            original: extractedText,
-            nodeType,
-            field,
-            context: extractContext(transcript, match.index || 0, 150),
-            workflowPurpose: detectPromptPurpose(extractedText, transcript),
-            optimized: optimizeN8nPrompt(extractedText, nodeType, field)
-          });
-        }
-      }
+  // Pattern 2: Multi-sentence AI instructions starting with "You are"
+  const youAreMulti = /you are (?:an? )?[a-z]+ (?:assistant|agent|expert|analyst|helper|bot)[^.]*\.[^]*?(?:return|respond|output|provide|give)[^.]*\./gi;
+  matches = transcript.matchAll(youAreMulti);
+  for (const match of matches) {
+    if (match[0].length >= 50 && match[0].length <= 1500) {
+      addPrompt(match[0], 'OpenAI', 'system_message', match.index || 0);
     }
-  });
+  }
 
-  // Extract parameters
-  n8nParamPatterns.forEach(({ pattern, param }) => {
-    const match = transcript.match(pattern);
-    if (match) foundParams[param] = match[1];
-  });
-
-  // Attach detected params to node prompts
-  result.n8n_node_prompts.forEach(p => {
-    p.detectedParams = { ...foundParams };
-  });
-
-  // GENERAL PROMPT PATTERNS (fallback)
-  const promptPatterns = [
-    { pattern: /(?:prompt|asking|tell|instruct|command|request)(?:ed|ing)?[:\s]+["']([^"']{20,500})["']/gi, type: 'direct' },
-    { pattern: /(?:system prompt|system message|you are|act as)[\s:]+([^.!?]{20,300})[.!?]/gi, type: 'system' },
-    { pattern: /(?:using|with|via)\s+(?:AI|GPT|chatgpt|claude|openai|llm|language model)[,\s]+([^.!?]{20,250})[.!?]/gi, type: 'ai_instruction' },
-  ];
-
-  const foundGeneral = new Set<string>();
-  promptPatterns.forEach(({ pattern, type }) => {
-    const matches = transcript.matchAll(pattern);
-    for (const match of matches) {
-      const extractedText = match[1]?.trim();
-      if (extractedText && extractedText.length >= 20 && extractedText.length <= 500) {
-        const normalized = extractedText.toLowerCase().substring(0, 100);
-        if (!foundGeneral.has(normalized) && !foundN8nPrompts.has(normalized)) {
-          foundGeneral.add(normalized);
-          result.general_prompts.push({
-            original: extractedText,
-            type,
-            context: extractContext(transcript, match.index || 0),
-            optimized: optimizePrompt(extractedText, type)
-          });
-        }
-      }
+  // Pattern 3: Analyze/Extract/Process instructions
+  const analyzePattern = /(?:analyze|extract|process|summarize|classify|categorize|evaluate|review|parse|identify) (?:the |this |following )?[^.]+(?:and |then )?(?:return|provide|output|extract|identify|list|give)[^.]+/gi;
+  matches = transcript.matchAll(analyzePattern);
+  for (const match of matches) {
+    if (match[0].length >= 30) {
+      addPrompt(match[0], 'OpenAI', 'user_message', match.index || 0);
     }
-  });
+  }
 
-  // Combine and return (n8n prompts first, then general)
-  return [
-    ...result.n8n_node_prompts.slice(0, 8),
-    ...result.general_prompts.slice(0, 5)
-  ];
+  // Pattern 4: Numbered list instructions (1) 2) 3) or 1. 2. 3.)
+  const numberedPattern = /(?:extract|analyze|identify|return|provide|list|give me)[^.]*(?:\d[\.\)][^.]+){2,}/gi;
+  matches = transcript.matchAll(numberedPattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'OpenAI', 'user_message', match.index || 0);
+  }
+
+  // Pattern 5: "Given/Based on" context prompts
+  const givenPattern = /(?:given|based on|using|from) (?:the |this |following )?(?:data|input|text|content|information|transcript|audio|message)[^.]+(?:extract|analyze|identify|return|provide|summarize|classify)[^.]+/gi;
+  matches = transcript.matchAll(givenPattern);
+  for (const match of matches) {
+    if (match[0].length >= 40) {
+      addPrompt(match[0], 'OpenAI', 'user_message', match.index || 0);
+    }
+  }
+
+  // Pattern 6: JSON/structured output requests
+  const jsonPattern = /(?:return|respond|output|provide|give)[^.]*(?:json|structured|formatted|as an? (?:object|array|list))[^.]+/gi;
+  matches = transcript.matchAll(jsonPattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'OpenAI', 'output_format', match.index || 0);
+  }
+
+  // Pattern 7: Task-specific AI instructions
+  const taskPattern = /(?:your task is to|you (?:need|should|must|will) (?:to )?)[^.]+(?:and |then )?[^.]+/gi;
+  matches = transcript.matchAll(taskPattern);
+  for (const match of matches) {
+    if (match[0].length >= 30) {
+      addPrompt(match[0], 'AI Agent', 'instructions', match.index || 0);
+    }
+  }
+
+  // Pattern 8: Classification prompts
+  const classifyPattern = /classify (?:this |the |each )?[^.]+(?:as |into |categories)[^.]+/gi;
+  matches = transcript.matchAll(classifyPattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'Text Classifier', 'classifier_prompt', match.index || 0);
+  }
+
+  // Pattern 9: Sentiment analysis
+  const sentimentPattern = /(?:sentiment|emotion|tone|mood)[^.]+(?:positive|negative|neutral|analyze|detect|identify)[^.]+/gi;
+  matches = transcript.matchAll(sentimentPattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'OpenAI', 'sentiment_prompt', match.index || 0);
+  }
+
+  // Pattern 10: Action items / key points extraction
+  const actionPattern = /(?:action items|key (?:points|topics|takeaways|decisions)|important (?:points|information|details))[^.]*(?:extract|identify|list|find|pull out)[^.]+/gi;
+  matches = transcript.matchAll(actionPattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'OpenAI', 'extraction_prompt', match.index || 0);
+  }
+
+  // Pattern 11: System prompt definitions mentioned explicitly
+  const sysPromptPattern = /(?:system (?:prompt|message)|prompt (?:is|says|reads|contains))[:\s]+([^.]+(?:\.[^.]+){0,3})/gi;
+  matches = transcript.matchAll(sysPromptPattern);
+  for (const match of matches) {
+    if (match[1] && match[1].length >= 20) {
+      addPrompt(match[1].trim(), 'OpenAI', 'system_message', match.index || 0);
+    }
+  }
+
+  // Pattern 12: AI response format specifications
+  const formatPattern = /(?:format|structure) (?:the |your )?(?:response|output|answer)[^.]+(?:like|as|with|using)[^.]+/gi;
+  matches = transcript.matchAll(formatPattern);
+  for (const match of matches) {
+    addPrompt(match[0], 'OpenAI', 'format_instruction', match.index || 0);
+  }
+
+  // Helper function to add prompts with deduplication
+  function addPrompt(text: string, nodeType: string, field: string, position: number) {
+    const cleaned = text.trim()
+      .replace(/\s+/g, ' ')
+      .replace(/^(so |and |then |now |okay |alright |um |uh )/gi, '');
+    
+    if (cleaned.length < 25) return;
+    
+    const normalized = cleaned.toLowerCase().substring(0, 80);
+    if (foundTexts.has(normalized)) return;
+    
+    // Check it's not just filler/navigation text
+    if (/^(click|go to|open|select|drag|here we|let me|i'm going|we're going)/i.test(cleaned)) return;
+    
+    foundTexts.add(normalized);
+    
+    extractedPrompts.push({
+      original: capitalizeFirst(cleaned),
+      nodeType,
+      field,
+      context: extractContext(transcript, position, 100),
+      optimized: {
+        text: cleaned,
+        quality_score: calculateRawPromptQuality(cleaned),
+        n8n_optimized: cleaned,
+        improvements: getPromptImprovements(cleaned),
+        enhancements: null
+      }
+    });
+  }
+
+  function capitalizeFirst(str: string): string {
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  function calculateRawPromptQuality(prompt: string): number {
+    let score = 60;
+    if (prompt.length >= 100) score += 10;
+    if (prompt.length >= 200) score += 10;
+    if (/\d[\.\)]/.test(prompt)) score += 10; // Has numbered list
+    if (/json|structured|format/i.test(prompt)) score += 10;
+    if (/extract|analyze|classify|identify/i.test(prompt)) score += 5;
+    return Math.min(100, score);
+  }
+
+  function getPromptImprovements(prompt: string): string[] {
+    const improvements: string[] = [];
+    if (!/\{\{/.test(prompt)) improvements.push('Add {{$json.field}} for dynamic n8n data');
+    if (!/json|format/i.test(prompt)) improvements.push('Specify output format (e.g., JSON)');
+    if (prompt.length < 100) improvements.push('Add more specific instructions');
+    return improvements;
+  }
+
+  // Sort by quality and return top prompts
+  extractedPrompts.sort((a, b) => (b.optimized?.quality_score || 0) - (a.optimized?.quality_score || 0));
+  
+  return extractedPrompts.slice(0, 10);
 }
 
 function detectPromptPurpose(prompt: string, transcript: string): string {

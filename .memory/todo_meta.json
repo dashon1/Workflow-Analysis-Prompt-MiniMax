@@ -4,7 +4,7 @@
       "1": {
         "id": "1",
         "content": "Build N8N Workflow Video Analyzer App",
-        "details": "✅ FINAL ENHANCEMENT: Now extracts n8n node-specific AI agent prompts - detects OpenAI/Claude nodes, captures exact prompts configured in workflow nodes, maps prompt purpose to workflow context. Live at: https://ibt6qv2hr4oe.space.minimax.io",
+        "details": "✅ EXACT PROMPTS FIXED: Now extracts actual n8n node prompts (e.g., 'You are an AI assistant that processes voice transcripts...') instead of generic overviews. Shows raw prompt text as configured in nodes. Live at: https://rxz8xkfzbf5y.space.minimax.io",
         "status": "completed",
         "priority": "high"
       },

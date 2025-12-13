@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { analyzeVideo, getAnalysisHistory, deleteAnalysis, VideoAnalysis } from './lib/supabase';
-import { Loader2, Copy, Check, Trash2, Play, Clock, ExternalLink, Sparkles, TrendingUp, Bot, Cpu, Zap } from 'lucide-react';
+import { Loader2, Copy, Check, Trash2, Play, Clock, ExternalLink, Bot, TrendingUp } from 'lucide-react';
 
 function App() {
   const [url, setUrl] = useState('');
@@ -268,199 +268,55 @@ function App() {
               {/* N8N AI Node Prompts Section */}
               {result.extracted_prompts && result.extracted_prompts.length > 0 && (
                 <div className="p-6 border-t border-neutral-200">
-                  {/* n8n Node Prompts */}
-                  {result.extracted_prompts.some((p: any) => p.nodeType) && (
-                    <>
-                      <div className="flex items-center gap-2 mb-6">
-                        <Bot className="w-5 h-5 text-primary-500" />
-                        <h4 className="font-semibold text-neutral-900">n8n AI Node Prompts</h4>
-                        <span className="px-2 py-0.5 bg-primary-50 text-primary-600 text-xs font-medium rounded-full">
-                          {result.extracted_prompts.filter((p: any) => p.nodeType).length} detected
-                        </span>
-                      </div>
-                      
-                      <div className="space-y-6 mb-8">
-                        {result.extracted_prompts.filter((p: any) => p.nodeType).map((prompt: any, index: number) => (
-                          <div key={index} className="bg-gradient-to-br from-primary-50/50 to-white rounded-xl p-5 border border-primary-100 space-y-4">
-                            {/* Node Header */}
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-lg bg-primary-500 flex items-center justify-center">
-                                  {prompt.nodeType === 'OpenAI' && <Cpu className="w-5 h-5 text-white" />}
-                                  {prompt.nodeType === 'Claude' && <Bot className="w-5 h-5 text-white" />}
-                                  {prompt.nodeType === 'AI Agent' && <Zap className="w-5 h-5 text-white" />}
-                                  {!['OpenAI', 'Claude', 'AI Agent'].includes(prompt.nodeType) && <Sparkles className="w-5 h-5 text-white" />}
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-semibold text-neutral-900">{prompt.nodeType} Node</span>
-                                    <span className="px-2 py-0.5 bg-primary-100 text-primary-700 text-xs font-medium rounded">
-                                      {prompt.field}
-                                    </span>
-                                  </div>
-                                  {prompt.workflowPurpose && (
-                                    <span className="text-xs text-neutral-500">{prompt.workflowPurpose}</span>
-                                  )}
-                                </div>
-                              </div>
-                              {prompt.optimized?.quality_score && (
-                                <div className="text-right">
-                                  <div className={`text-lg font-bold ${prompt.optimized.quality_score >= 70 ? 'text-success' : prompt.optimized.quality_score >= 50 ? 'text-warning' : 'text-error'}`}>
-                                    {prompt.optimized.quality_score}
-                                  </div>
-                                  <div className="text-xs text-neutral-500">Quality</div>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Detected Parameters */}
-                            {prompt.detectedParams && Object.keys(prompt.detectedParams).length > 0 && (
-                              <div className="flex flex-wrap gap-2">
-                                {Object.entries(prompt.detectedParams).map(([key, value]: [string, any]) => (
-                                  <span key={key} className="px-2 py-1 bg-neutral-100 text-neutral-600 text-xs rounded-md font-mono">
-                                    {key}: {value}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Original Prompt */}
-                            <div className="bg-white rounded-lg p-4 border border-neutral-200">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-xs font-medium text-neutral-500 uppercase tracking-wider">Original Node Prompt</span>
-                                <button
-                                  onClick={() => handleCopyPrompt(prompt.original, index)}
-                                  className="text-neutral-400 hover:text-primary-500 p-1.5 hover:bg-primary-50 rounded transition-colors"
-                                  title="Copy original"
-                                >
-                                  <Copy className="w-4 h-4" />
-                                </button>
-                              </div>
-                              <p className="text-sm text-neutral-700 leading-relaxed font-mono bg-neutral-50 p-3 rounded">
-                                {prompt.original}
-                              </p>
-                            </div>
-
-                            {/* n8n Optimized Version */}
-                            {prompt.optimized?.n8n_optimized && (
-                              <div className="bg-success/5 rounded-lg p-4 border border-success/20">
-                                <div className="flex items-center justify-between mb-2">
-                                  <div className="flex items-center gap-2">
-                                    <TrendingUp className="w-4 h-4 text-success" />
-                                    <span className="text-xs font-medium text-success uppercase tracking-wider">n8n Ready Prompt</span>
-                                  </div>
-                                  <button
-                                    onClick={() => handleCopyPrompt(prompt.optimized.n8n_optimized, index)}
-                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-success text-white text-xs font-medium rounded-md hover:bg-success/90 transition-colors"
-                                  >
-                                    <Copy className="w-3.5 h-3.5" />
-                                    Copy for n8n
-                                  </button>
-                                </div>
-                                <pre className="text-sm text-neutral-800 leading-relaxed font-mono whitespace-pre-wrap bg-white p-3 rounded border border-success/10">
-                                  {prompt.optimized.n8n_optimized}
-                                </pre>
-                              </div>
-                            )}
-
-                            {/* Improvements */}
-                            {prompt.optimized?.improvements && prompt.optimized.improvements.length > 0 && (
-                              <div className="bg-warning/5 rounded-lg p-3 border border-warning/20">
-                                <p className="text-xs font-medium text-warning-600 mb-2">Optimization Suggestions:</p>
-                                <div className="space-y-1">
-                                  {prompt.optimized.improvements.map((improvement: string, i: number) => (
-                                    <div key={i} className="flex items-start gap-2">
-                                      <span className="text-warning-500 text-xs mt-0.5">→</span>
-                                      <span className="text-xs text-neutral-600">{improvement}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Enhanced Versions */}
-                            {prompt.optimized?.enhancements && (
-                              <details className="group">
-                                <summary className="cursor-pointer text-xs font-medium text-primary-600 hover:text-primary-700 list-none flex items-center gap-1">
-                                  <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                                  </svg>
-                                  View More Versions
-                                </summary>
-                                <div className="mt-3 grid gap-3 pl-4">
-                                  {prompt.optimized.enhancements.structured_version && (
-                                    <div className="bg-white rounded-lg p-3 border border-neutral-200">
-                                      <div className="flex items-center justify-between mb-2">
-                                        <p className="text-xs font-medium text-neutral-600">Structured Version</p>
-                                        <button
-                                          onClick={() => handleCopyPrompt(prompt.optimized.enhancements.structured_version, index)}
-                                          className="text-neutral-400 hover:text-neutral-600 p-1"
-                                        >
-                                          <Copy className="w-3 h-3" />
-                                        </button>
-                                      </div>
-                                      <pre className="text-xs text-neutral-700 whitespace-pre-wrap font-mono">{prompt.optimized.enhancements.structured_version}</pre>
-                                    </div>
-                                  )}
-                                  {prompt.optimized.enhancements.detailed_version && (
-                                    <div className="bg-white rounded-lg p-3 border border-neutral-200">
-                                      <div className="flex items-center justify-between mb-2">
-                                        <p className="text-xs font-medium text-neutral-600">Detailed Version</p>
-                                        <button
-                                          onClick={() => handleCopyPrompt(prompt.optimized.enhancements.detailed_version, index)}
-                                          className="text-neutral-400 hover:text-neutral-600 p-1"
-                                        >
-                                          <Copy className="w-3 h-3" />
-                                        </button>
-                                      </div>
-                                      <pre className="text-xs text-neutral-700 whitespace-pre-wrap font-mono">{prompt.optimized.enhancements.detailed_version}</pre>
-                                    </div>
-                                  )}
-                                </div>
-                              </details>
-                            )}
+                  <div className="flex items-center gap-2 mb-6">
+                    <Bot className="w-5 h-5 text-primary-500" />
+                    <h4 className="font-semibold text-neutral-900">Extracted n8n Node Prompts</h4>
+                    <span className="px-2 py-0.5 bg-primary-50 text-primary-600 text-xs font-medium rounded-full">
+                      {result.extracted_prompts.length} found
+                    </span>
+                  </div>
+                  
+                  <div className="space-y-4">
+                    {result.extracted_prompts.map((prompt: any, index: number) => (
+                      <div key={index} className="bg-neutral-50 rounded-lg border border-neutral-200 overflow-hidden">
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-4 py-2 bg-neutral-100 border-b border-neutral-200">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 bg-primary-500 text-white text-xs font-medium rounded">
+                              {prompt.nodeType || 'AI'}
+                            </span>
+                            <span className="text-xs text-neutral-500">{prompt.field || 'prompt'}</span>
                           </div>
-                        ))}
-                      </div>
-                    </>
-                  )}
-
-                  {/* General Prompts (non-n8n specific) */}
-                  {result.extracted_prompts.some((p: any) => !p.nodeType && p.type) && (
-                    <>
-                      <div className="flex items-center gap-2 mb-4">
-                        <Sparkles className="w-4 h-4 text-neutral-500" />
-                        <h5 className="font-medium text-neutral-700 text-sm">Other Extracted Prompts</h5>
-                      </div>
-                      <div className="space-y-4">
-                        {result.extracted_prompts.filter((p: any) => !p.nodeType && p.type).map((prompt: any, index: number) => (
-                          <div key={index} className="bg-neutral-50 rounded-lg p-4 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className="px-2 py-0.5 bg-neutral-200 text-neutral-600 text-xs font-medium rounded">
-                                {prompt.type}
-                              </span>
-                              <button
-                                onClick={() => handleCopyPrompt(prompt.original, index)}
-                                className="text-neutral-400 hover:text-neutral-600 p-1"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
+                          <button
+                            onClick={() => handleCopyPrompt(prompt.original, index)}
+                            className="flex items-center gap-1.5 px-3 py-1 bg-primary-500 text-white text-xs font-medium rounded hover:bg-primary-600 transition-colors"
+                          >
+                            <Copy className="w-3 h-3" />
+                            Copy
+                          </button>
+                        </div>
+                        
+                        {/* Prompt Content */}
+                        <div className="p-4">
+                          <pre className="text-sm text-neutral-800 leading-relaxed font-mono whitespace-pre-wrap">
+                            {prompt.original}
+                          </pre>
+                        </div>
+                        
+                        {/* Suggestions (if any) */}
+                        {prompt.optimized?.improvements && prompt.optimized.improvements.length > 0 && (
+                          <div className="px-4 pb-3 pt-0">
+                            <div className="text-xs text-neutral-500 flex items-center gap-2 flex-wrap">
+                              <TrendingUp className="w-3 h-3" />
+                              {prompt.optimized.improvements.slice(0, 2).map((tip: string, i: number) => (
+                                <span key={i} className="bg-warning/10 text-warning-600 px-2 py-0.5 rounded">{tip}</span>
+                              ))}
                             </div>
-                            <p className="text-sm text-neutral-700">{prompt.original}</p>
-                            {prompt.optimized && (
-                              <div className="border-t border-neutral-200 pt-3">
-                                <div className="flex items-center gap-2 mb-2">
-                                  <TrendingUp className="w-3 h-3 text-success" />
-                                  <span className="text-xs text-success">Optimized ({prompt.optimized.quality_score}/100)</span>
-                                </div>
-                                <p className="text-sm text-neutral-800 font-medium">{prompt.optimized.text}</p>
-                              </div>
-                            )}
                           </div>
-                        ))}
+                        )}
                       </div>
-                    </>
-                  )}
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

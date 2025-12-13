@@ -1,7 +1,7 @@
 # N8N Workflow Video Analyzer Progress
 
-## Status: ENHANCED WITH N8N NODE PROMPT EXTRACTION ✓
-URL: https://ibt6qv2hr4oe.space.minimax.io
+## Status: FIXED - EXTRACTS RAW PROMPTS ✓
+URL: https://rxz8xkfzbf5y.space.minimax.io
 
 ## Latest Enhancement (Dec 13, 2025):
 ### N8N AI Node Prompt Extraction

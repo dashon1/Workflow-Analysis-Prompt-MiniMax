@@ -1,0 +1,168 @@
+================================================================================
+n8n WORKFLOW IMPLEMENTATION PROMPT
+================================================================================
+Source: https://youtu.be/smBAvLRdCpI?si=b7vTOhC7_4qhdnjn
+Title: I Built an AI Voice Agent That Works 24/7 - [N8N + Vapi]
+================================================================================
+
+## 1. WORKFLOW PURPOSE AND OVERVIEW
+
+Create an n8n workflow that replicates the automation demonstrated in the video "I Built an AI Voice Agent That Works 24/7 - [N8N + Vapi]".
+
+Primary Objective: Automate the process flow as shown in the video tutorial.
+
+Detected Components: OpenAI
+
+--------------------------------------------------------------------------------
+
+## 2. SYSTEM AND AGENT WORKFLOW
+
+### System Workflow Overview
+```
+[TRIGGER] --> [INPUT PROCESSING] --> [CORE LOGIC] --> [OUTPUT/ACTION]
+     |              |                     |                  |
+     v              v                     v                  v
+Manual Trigger    Pass-through      API Calls       Result/Notify
+```
+
+### Agent Workflow Steps
+1. INITIALIZATION
+   - Receive trigger event or scheduled execution
+   - Validate incoming data structure
+   - Initialize workflow variables
+
+2. DATA ACQUISITION
+   - Fetch required data from sources
+   - Parse and normalize input formats
+   - Handle missing or malformed data
+
+3. PROCESSING PIPELINE
+   - Apply business logic transformations
+   - Route data based on conditions
+   - Execute parallel processing where applicable
+
+4. INTEGRATION EXECUTION
+   - Call external APIs/services
+   - Handle rate limits and retries
+   - Process API responses
+
+5. OUTPUT DELIVERY
+   - Format final results
+   - Send notifications/updates
+   - Log execution status
+
+### Task Delegation Patterns
+- Sequential: Trigger -> Process -> Output
+- Parallel: Split data -> Process concurrently -> Merge results
+- Conditional: Evaluate -> Route to appropriate handler
+
+### Communication Flows
+- Inbound: Webhook receives external data
+- Processing: Nodes pass data via $json and $node references
+- Outbound: HTTP requests, notifications, database writes
+
+--------------------------------------------------------------------------------
+
+## 3. TRIGGER CONFIGURATION
+
+Trigger Type: Manual or Webhook (recommended)
+
+Configuration:
+- Add Webhook node as entry point
+- HTTP Method: POST
+- Path: /workflow-trigger
+- Response Mode: When Last Node Finishes
+- Authentication: Header Auth or None (configure based on security needs)
+
+--------------------------------------------------------------------------------
+
+## 4. NODE CONFIGURATIONS AND CONNECTIONS
+
+Node Chain:
+1. [Manual Trigger] --> 2. [OpenAI]
+
+Node Details:
+
+1. OpenAI
+   - Detected keyword: "ai"
+   - Purpose: AI/LLM processing
+
+--------------------------------------------------------------------------------
+
+## 5. API ENDPOINTS AND SERVICES
+
+- Configure based on your specific integration requirements
+
+Required External Services:
+- OpenAI API (GPT models)
+- Add other services as demonstrated in video
+
+--------------------------------------------------------------------------------
+
+## 6. AUTHENTICATION REQUIREMENTS
+
+- API Key: Store in n8n Credentials manager
+- OAuth: Set up OAuth2 credentials if required
+- Configure all sensitive data as credentials, not hardcoded
+
+Security Best Practices:
+- Never expose credentials in workflow
+- Use environment variables for sensitive data
+- Implement proper error handling for auth failures
+
+--------------------------------------------------------------------------------
+
+## 7. DATA TRANSFORMATIONS
+
+- JSON parsing and manipulation
+- Field mapping between nodes
+- Data type conversions
+
+Expression Examples:
+```
+{{ $json.fieldName }}           // Access current item field
+{{ $node["NodeName"].json }}    // Access specific node output
+{{ $items().length }}           // Count items
+{{ DateTime.now().toISO() }}    // Current timestamp
+```
+
+--------------------------------------------------------------------------------
+
+## 8. IMPLEMENTATION PROMPT
+
+Copy the following prompt to implement this workflow:
+
+---
+
+Create an n8n workflow with the following specifications:
+
+WORKFLOW NAME: I Built an AI Voice Agent That Works 247  N8N  Vap
+
+NODES REQUIRED:
+1. OpenAI
+
+WORKFLOW FLOW:
+1. Manual trigger or webhook starts flow
+2. OpenAI integration executes
+3. Workflow completes with output
+
+CONFIGURATION DETAILS:
+- OpenAI: Select model (gpt-4/gpt-3.5-turbo), configure prompt
+
+ERROR HANDLING:
+- Add Error Trigger node to catch failures
+- Implement retry logic for HTTP requests (3 retries, exponential backoff)
+- Send notification on critical failures
+
+TESTING STEPS:
+1. Deploy workflow and copy webhook URL
+2. Send test request with sample data
+3. Verify each node executes correctly
+4. Check output matches expected format
+
+---
+
+
+================================================================================
+END OF IMPLEMENTATION PROMPT
+================================================================================
