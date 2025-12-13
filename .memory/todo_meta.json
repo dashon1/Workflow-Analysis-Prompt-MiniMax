@@ -4,7 +4,7 @@
       "1": {
         "id": "1",
         "content": "Build N8N Workflow Video Analyzer App",
-        "details": "✅ ENHANCED: Added System and Agent Workflow section and clean output format. App generates ONLY the fully formulated n8n prompt ready for copy/paste. Live at: https://1i0juzazbbpw.space.minimax.io",
+        "details": "✅ FULLY ENHANCED: Added Agent Prompt Extraction & Optimization - extracts AI prompts from videos, analyzes quality, generates optimized versions with improvement suggestions. Live at: https://sh6of5die3io.space.minimax.io",
         "status": "completed",
         "priority": "high"
       },

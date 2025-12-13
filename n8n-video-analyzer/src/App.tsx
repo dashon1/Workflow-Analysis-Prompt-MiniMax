@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { analyzeVideo, getAnalysisHistory, deleteAnalysis, VideoAnalysis } from './lib/supabase';
-import { Loader2, Copy, Check, Trash2, Play, Clock, ExternalLink } from 'lucide-react';
+import { Loader2, Copy, Check, Trash2, Play, Clock, ExternalLink, Sparkles, TrendingUp } from 'lucide-react';
 
 function App() {
   const [url, setUrl] = useState('');
@@ -68,6 +68,7 @@ function App() {
         thumbnail_url: data.thumbnailUrl,
         generated_prompt: data.generatedPrompt,
         workflow_nodes: data.workflowNodes || [],
+        extracted_prompts: data.extractedPrompts || [],
         created_at: data.createdAt,
       });
       loadHistory();
@@ -83,6 +84,12 @@ function App() {
   const handleCopy = async () => {
     if (!result) return;
     await navigator.clipboard.writeText(result.generated_prompt);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopyPrompt = async (text: string, index: number) => {
+    await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -257,6 +264,116 @@ function App() {
                   {result.generated_prompt}
                 </pre>
               </div>
+
+              {/* Extracted Prompts Section */}
+              {result.extracted_prompts && result.extracted_prompts.length > 0 && (
+                <div className="p-6 border-t border-neutral-200">
+                  <div className="flex items-center gap-2 mb-6">
+                    <Sparkles className="w-5 h-5 text-primary-500" />
+                    <h4 className="font-semibold text-neutral-900">Extracted & Optimized Prompts</h4>
+                  </div>
+                  
+                  <div className="space-y-6">
+                    {result.extracted_prompts.map((prompt, index) => (
+                      <div key={index} className="bg-neutral-50 rounded-lg p-5 space-y-4">
+                        {/* Original Prompt */}
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-medium text-neutral-500 uppercase tracking-wider">Original</span>
+                              <span className="px-2 py-0.5 bg-primary-100 text-primary-700 text-xs font-medium rounded">
+                                {prompt.type}
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => handleCopyPrompt(prompt.original, index)}
+                              className="text-neutral-400 hover:text-neutral-600 p-1"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-sm text-neutral-700 leading-relaxed">
+                            {prompt.original}
+                          </p>
+                        </div>
+
+                        {/* Optimized Version */}
+                        {prompt.optimized && (
+                          <div className="border-t border-neutral-200 pt-4">
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="flex items-center gap-2">
+                                <TrendingUp className="w-4 h-4 text-success" />
+                                <span className="text-xs font-medium text-success uppercase tracking-wider">Optimized</span>
+                                <span className="px-2 py-0.5 bg-success/10 text-success text-xs font-medium rounded">
+                                  Quality: {prompt.optimized.quality_score}/100
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => handleCopyPrompt(prompt.optimized.text, index)}
+                                className="text-neutral-400 hover:text-neutral-600 p-1"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <p className="text-sm text-neutral-900 leading-relaxed font-medium mb-3">
+                              {prompt.optimized.text}
+                            </p>
+
+                            {/* Improvements */}
+                            {prompt.optimized.improvements && prompt.optimized.improvements.length > 0 && (
+                              <div className="bg-white rounded p-3 space-y-1.5">
+                                <p className="text-xs font-medium text-neutral-600 mb-2">Suggestions:</p>
+                                {prompt.optimized.improvements.map((improvement: string, i: number) => (
+                                  <div key={i} className="flex items-start gap-2">
+                                    <span className="text-primary-500 text-xs mt-0.5">•</span>
+                                    <span className="text-xs text-neutral-600">{improvement}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Enhanced Versions */}
+                            {prompt.optimized.enhancements && (
+                              <div className="mt-3 space-y-2">
+                                <details className="group">
+                                  <summary className="cursor-pointer text-xs font-medium text-primary-600 hover:text-primary-700 list-none">
+                                    <span className="flex items-center gap-1">
+                                      View Enhanced Versions
+                                      <svg className="w-3 h-3 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                                      </svg>
+                                    </span>
+                                  </summary>
+                                  <div className="mt-3 space-y-3 pl-3">
+                                    {prompt.optimized.enhancements.clarity_version && (
+                                      <div className="border-l-2 border-primary-200 pl-3">
+                                        <p className="text-xs font-medium text-neutral-600 mb-1">Clarity Version:</p>
+                                        <p className="text-xs text-neutral-700">{prompt.optimized.enhancements.clarity_version}</p>
+                                      </div>
+                                    )}
+                                    {prompt.optimized.enhancements.structured_version && (
+                                      <div className="border-l-2 border-primary-200 pl-3">
+                                        <p className="text-xs font-medium text-neutral-600 mb-1">Structured Version:</p>
+                                        <pre className="text-xs text-neutral-700 whitespace-pre-wrap">{prompt.optimized.enhancements.structured_version}</pre>
+                                      </div>
+                                    )}
+                                    {prompt.optimized.enhancements.detailed_version && (
+                                      <div className="border-l-2 border-primary-200 pl-3">
+                                        <p className="text-xs font-medium text-neutral-600 mb-1">Detailed Version:</p>
+                                        <pre className="text-xs text-neutral-700 whitespace-pre-wrap">{prompt.optimized.enhancements.detailed_version}</pre>
+                                      </div>
+                                    )}
+                                  </div>
+                                </details>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>

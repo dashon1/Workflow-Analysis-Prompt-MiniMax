@@ -52,6 +52,7 @@ Deno.serve(async (req) => {
     }
 
     const analysisResult = analyzeN8nWorkflow(videoTitle, transcript, youtubeUrl);
+    const extractedPrompts = extractAndOptimizePrompts(transcript);
 
     const insertRes = await fetch(`${supabaseUrl}/rest/v1/video_analyses`, {
       method: 'POST',
@@ -67,7 +68,8 @@ Deno.serve(async (req) => {
         channel_name: channelName,
         thumbnail_url: thumbnailUrl,
         generated_prompt: analysisResult.prompt,
-        workflow_nodes: analysisResult.nodes
+        workflow_nodes: analysisResult.nodes,
+        extracted_prompts: extractedPrompts
       })
     });
 
@@ -86,6 +88,7 @@ Deno.serve(async (req) => {
         thumbnailUrl,
         generatedPrompt: analysisResult.prompt,
         workflowNodes: analysisResult.nodes,
+        extractedPrompts,
         createdAt: savedData[0].created_at
       }
     }), {
@@ -610,4 +613,235 @@ function generateConfigDetails(nodes: object[]): string {
   }
   
   return details.join('\n');
+}
+
+function extractAndOptimizePrompts(transcript: string): any[] {
+  if (!transcript || transcript.length < 50) {
+    return [];
+  }
+
+  const prompts: any[] = [];
+  
+  // Prompt detection patterns
+  const promptPatterns = [
+    // Direct prompt indicators
+    { pattern: /(?:prompt|asking|tell|instruct|command|request)(?:ed|ing)?[:\s]+["']([^"']{20,500})["']/gi, type: 'direct' },
+    // Question-based prompts
+    { pattern: /(?:how to|can you|please|could you)\s+([^.?!]{20,200})[.?!]/gi, type: 'question' },
+    // Instruction formats
+    { pattern: /(?:create|build|generate|make|write|design|develop)\s+(?:a|an|the)?\s*([^.!?]{15,200})[.!?]/gi, type: 'instruction' },
+    // System prompt patterns
+    { pattern: /(?:system prompt|system message|you are|act as)[\s:]+([^.!?]{20,300})[.!?]/gi, type: 'system' },
+    // AI-specific patterns
+    { pattern: /(?:using|with|via)\s+(?:AI|GPT|chatgpt|claude|openai|llm|language model)[,\s]+([^.!?]{20,250})[.!?]/gi, type: 'ai_instruction' },
+  ];
+
+  const foundPrompts = new Set<string>();
+
+  // Extract prompts using patterns
+  promptPatterns.forEach(({ pattern, type }) => {
+    const matches = transcript.matchAll(pattern);
+    for (const match of matches) {
+      const extractedText = match[1]?.trim();
+      if (extractedText && extractedText.length >= 20 && extractedText.length <= 500) {
+        const normalized = extractedText.toLowerCase();
+        // Avoid duplicates
+        if (!foundPrompts.has(normalized)) {
+          foundPrompts.add(normalized);
+          prompts.push({
+            original: extractedText,
+            type,
+            context: extractContext(transcript, match.index || 0),
+            optimized: optimizePrompt(extractedText, type)
+          });
+        }
+      }
+    }
+  });
+
+  // Look for code blocks or quoted sections that might contain prompts
+  const codeBlockPattern = /```[\s\S]*?```|`([^`]{20,500})`/g;
+  const codeMatches = transcript.matchAll(codeBlockPattern);
+  for (const match of codeMatches) {
+    const text = match[1]?.trim();
+    if (text && text.length >= 20 && !foundPrompts.has(text.toLowerCase())) {
+      foundPrompts.add(text.toLowerCase());
+      prompts.push({
+        original: text,
+        type: 'code_block',
+        context: extractContext(transcript, match.index || 0),
+        optimized: optimizePrompt(text, 'code_block')
+      });
+    }
+  }
+
+  // Limit to top 10 most relevant prompts
+  return prompts.slice(0, 10);
+}
+
+function extractContext(transcript: string, position: number, contextLength: number = 100): string {
+  const start = Math.max(0, position - contextLength);
+  const end = Math.min(transcript.length, position + contextLength);
+  let context = transcript.substring(start, end).trim();
+  
+  if (start > 0) context = '...' + context;
+  if (end < transcript.length) context = context + '...';
+  
+  return context;
+}
+
+function optimizePrompt(prompt: string, type: string): any {
+  const original = prompt.trim();
+  let optimized = original;
+  const suggestions: string[] = [];
+  
+  // Optimization strategies based on type
+  if (type === 'system') {
+    // System prompts: Make more specific and structured
+    if (!optimized.match(/you are|act as|role:/i)) {
+      optimized = `You are ${optimized}`;
+      suggestions.push('Added clear role definition');
+    }
+    if (optimized.length < 100) {
+      suggestions.push('Consider adding: specific capabilities, constraints, and output format');
+    }
+  } else if (type === 'instruction') {
+    // Instruction prompts: Add clarity and structure
+    if (!optimized.match(/step|first|1\.|list|format/i)) {
+      suggestions.push('Consider breaking into steps or adding structure');
+    }
+    if (!optimized.match(/format|output|structure|return/i)) {
+      suggestions.push('Specify desired output format');
+    }
+  } else if (type === 'question') {
+    // Question prompts: Convert to clear instructions
+    optimized = optimized
+      .replace(/^(?:how to|can you|please|could you)\s+/i, '')
+      .replace(/\?$/, '');
+    if (!optimized.match(/^[A-Z]/)) {
+      optimized = optimized.charAt(0).toUpperCase() + optimized.slice(1);
+    }
+    suggestions.push('Converted question to direct instruction');
+  }
+
+  // General optimizations
+  const improvements: string[] = [];
+  
+  // Check for specificity
+  if (!optimized.match(/specific|detailed|exactly|precisely|must|should/i)) {
+    improvements.push('Add specificity markers');
+  }
+  
+  // Check for constraints
+  if (!optimized.match(/within|limit|maximum|minimum|between|no more than/i) && optimized.length < 150) {
+    improvements.push('Consider adding constraints or limits');
+  }
+  
+  // Check for examples
+  if (!optimized.match(/example|such as|like|for instance/i) && optimized.length < 150) {
+    improvements.push('Add examples for clarity');
+  }
+
+  // Check for context
+  if (!optimized.match(/context|background|given|considering/i) && type !== 'system') {
+    improvements.push('Provide relevant context');
+  }
+
+  suggestions.push(...improvements);
+
+  return {
+    text: optimized,
+    improvements: suggestions.slice(0, 5),
+    quality_score: calculatePromptQuality(optimized),
+    word_count: optimized.split(/\s+/).length,
+    enhancements: generateEnhancements(optimized, type)
+  };
+}
+
+function calculatePromptQuality(prompt: string): number {
+  let score = 50; // Base score
+  
+  // Length check (optimal: 50-200 words)
+  const wordCount = prompt.split(/\s+/).length;
+  if (wordCount >= 50 && wordCount <= 200) score += 20;
+  else if (wordCount >= 20 && wordCount < 50) score += 10;
+  else if (wordCount > 200) score += 5;
+  
+  // Specificity indicators
+  if (prompt.match(/specific|exactly|precisely|detailed/i)) score += 10;
+  
+  // Structure indicators
+  if (prompt.match(/step|first|1\.|list|format/i)) score += 10;
+  
+  // Context indicators
+  if (prompt.match(/context|background|given|considering/i)) score += 10;
+  
+  // Constraint indicators
+  if (prompt.match(/within|limit|maximum|minimum|must|should/i)) score += 10;
+  
+  // Example indicators
+  if (prompt.match(/example|such as|like|for instance/i)) score += 10;
+  
+  // Output specification
+  if (prompt.match(/output|return|format|structure|respond with/i)) score += 10;
+  
+  // Clarity (penalize vague words)
+  if (prompt.match(/maybe|might|could|possibly|perhaps/i)) score -= 10;
+  
+  return Math.min(100, Math.max(0, score));
+}
+
+function generateEnhancements(prompt: string, type: string): any {
+  const enhanced = {
+    clarity_version: enhanceClarity(prompt),
+    structured_version: enhanceStructure(prompt, type),
+    detailed_version: enhanceDetail(prompt, type)
+  };
+  
+  return enhanced;
+}
+
+function enhanceClarity(prompt: string): string {
+  let enhanced = prompt;
+  
+  // Remove filler words
+  enhanced = enhanced.replace(/\b(um|uh|like|you know|basically|actually|just)\b/gi, '');
+  
+  // Clean up spacing
+  enhanced = enhanced.replace(/\s+/g, ' ').trim();
+  
+  // Ensure proper capitalization
+  enhanced = enhanced.charAt(0).toUpperCase() + enhanced.slice(1);
+  
+  // Add period if missing
+  if (!enhanced.match(/[.!?]$/)) {
+    enhanced += '.';
+  }
+  
+  return enhanced;
+}
+
+function enhanceStructure(prompt: string, type: string): string {
+  const clean = enhanceClarity(prompt);
+  
+  if (type === 'instruction') {
+    return `Task: ${clean}\n\nRequirements:\n- Follow best practices\n- Ensure clarity and completeness\n- Provide structured output`;
+  } else if (type === 'system') {
+    return `Role: ${clean}\n\nGuidelines:\n- Maintain consistency\n- Be specific and accurate\n- Follow instructions precisely`;
+  } else {
+    return `Objective: ${clean}\n\nApproach:\n- Break down into clear steps\n- Consider all requirements\n- Deliver quality results`;
+  }
+}
+
+function enhanceDetail(prompt: string, type: string): string {
+  const clean = enhanceClarity(prompt);
+  
+  const additions = [
+    '\n\nContext: Provide relevant background information',
+    '\n\nConstraints: Specify any limitations or requirements',
+    '\n\nExpected Output: Define the desired format and structure',
+    '\n\nExamples: Include sample inputs/outputs if applicable'
+  ];
+  
+  return clean + additions.join('');
 }
