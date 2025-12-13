@@ -1,0 +1,74 @@
+{
+  "color": {
+    "primary": {
+      "50": { "value": "#E6F0FF" },
+      "500": { "value": "#0066FF" },
+      "600": { "value": "#0052CC" },
+      "900": { "value": "#003D99" }
+    },
+    "neutral": {
+      "50": { "value": "#FAFAFA" },
+      "100": { "value": "#F5F5F5" },
+      "200": { "value": "#E5E5E5" },
+      "500": { "value": "#A3A3A3" },
+      "700": { "value": "#404040" },
+      "900": { "value": "#171717" }
+    },
+    "semantic": {
+      "success": { "value": "#10B981" },
+      "error": { "value": "#EF4444" },
+      "background": { "value": "#FAFAFA" },
+      "surface": { "value": "#FFFFFF" }
+    }
+  },
+  "font": {
+    "family": {
+      "sans": { "value": "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" },
+      "mono": { "value": "'JetBrains Mono', 'Fira Code', monospace" }
+    },
+    "size": {
+      "hero": { "value": "64px" },
+      "title": { "value": "48px" },
+      "subtitle": { "value": "24px" },
+      "body": { "value": "16px" },
+      "small": { "value": "14px" }
+    },
+    "weight": {
+      "regular": { "value": "400" },
+      "medium": { "value": "500" },
+      "semibold": { "value": "600" },
+      "bold": { "value": "700" }
+    },
+    "lineHeight": {
+      "tight": { "value": "1.1" },
+      "normal": { "value": "1.5" },
+      "relaxed": { "value": "1.6" }
+    }
+  },
+  "spacing": {
+    "2": { "value": "8px" },
+    "3": { "value": "12px" },
+    "4": { "value": "16px" },
+    "6": { "value": "24px" },
+    "8": { "value": "32px" },
+    "12": { "value": "48px" },
+    "16": { "value": "64px" },
+    "24": { "value": "96px" },
+    "32": { "value": "128px" }
+  },
+  "borderRadius": {
+    "md": { "value": "8px" },
+    "lg": { "value": "12px" },
+    "xl": { "value": "16px" },
+    "full": { "value": "9999px" }
+  },
+  "boxShadow": {
+    "sm": { "value": "0 1px 2px 0 rgba(0, 0, 0, 0.05)" },
+    "default": { "value": "0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)" },
+    "lg": { "value": "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)" }
+  },
+  "transition": {
+    "default": { "value": "250ms cubic-bezier(0.2, 0, 0, 1)" },
+    "fast": { "value": "200ms cubic-bezier(0.2, 0, 0, 1)" }
+  }
+}
