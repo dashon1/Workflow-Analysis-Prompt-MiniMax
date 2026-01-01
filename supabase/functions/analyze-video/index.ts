@@ -516,102 +516,118 @@ function extractAIPromptsFromTranscript(transcript: string): Array<{nodeType: st
   
   const prompts: Array<{nodeType: string, text: string, score: number}> = [];
   const found = new Set<string>();
-  const lower = transcript.toLowerCase();
 
-  // Pattern 1: "You are..." AI role definitions (most common)
-  const youAreMatches = transcript.match(/you are (?:an? )?(?:ai |helpful |expert |professional )?[a-z]+ ?(?:assistant|agent|expert|analyst|processor|helper|bot|ai)[^.]*(?:\.[^.]*)?/gi) || [];
+  // Helper to add prompt with dedup
+  const addPrompt = (text: string, nodeType: string, score: number) => {
+    const cleaned = cleanPromptText(text);
+    if (cleaned.length < 20) return;
+    const key = cleaned.toLowerCase().slice(0, 50);
+    if (found.has(key)) return;
+    if (/^(click|go to|open|select|drag|here we|let me|i'm going|we're going|so we|and then we|now i)/i.test(cleaned)) return;
+    found.add(key);
+    prompts.push({ nodeType, text: cleaned, score });
+  };
+
+  // Pattern 1: "You are..." AI role definitions
+  const youAreMatches = transcript.match(/you are (?:an? )?(?:ai |helpful |expert |professional |specialized )?[a-z][^.]*(?:assistant|agent|expert|analyst|processor|helper|bot|ai|specialist|engineer)[^.]*(?:\.[^.]{10,})?/gi) || [];
   for (const match of youAreMatches) {
-    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 95 });
-    }
+    if (match.length >= 25) addPrompt(match, 'OpenAI', 95);
   }
 
-  // Pattern 2: Explicit "the prompt is/says" mentions
-  const promptIsMatches = transcript.match(/(?:the |our |my )?(?:system )?prompt (?:is|says|reads|will be|would be|should be|going to be)[:\s]+[^.]+(?:\.[^.]+)?/gi) || [];
+  // Pattern 2: System prompt / Assistant instructions mentions
+  const sysPromptMatches = transcript.match(/(?:system prompt|assistant instructions?|agent (?:prompt|instructions?)|ai (?:prompt|instructions?))[\s:]+[^.]+(?:\.[^.]+){0,3}/gi) || [];
+  for (const match of sysPromptMatches) {
+    addPrompt(match, 'OpenAI', 94);
+  }
+
+  // Pattern 3: "The prompt is/says/reads"
+  const promptIsMatches = transcript.match(/(?:the |our |my )?(?:system )?prompt (?:is|says|reads|will be|would be|should be|going to be|looks like)[:\s]+[^.]+(?:\.[^.]+)?/gi) || [];
   for (const match of promptIsMatches) {
-    const cleaned = match.replace(/^(?:the |our |my )?(?:system )?prompt (?:is|says|reads|will be|would be|should be|going to be)[:\s]+/i, '');
-    if (cleaned.length >= 20 && !found.has(cleaned.toLowerCase().slice(0, 40))) {
-      found.add(cleaned.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(cleaned), score: 92 });
-    }
+    const cleaned = match.replace(/^(?:the |our |my )?(?:system )?prompt (?:is|says|reads|will be|would be|should be|going to be|looks like)[:\s]+/i, '');
+    if (cleaned.length >= 15) addPrompt(cleaned, 'OpenAI', 92);
   }
 
-  // Pattern 3: "I want you to..." instructions
-  const wantYouMatches = transcript.match(/i want you to [^.]+(?:\.[^.]+)?/gi) || [];
-  for (const match of wantYouMatches) {
-    if (match.length >= 20 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 88 });
-    }
-  }
+  // Pattern 4: "I want you to..." or "I need you to..."
+  const wantYouMatches = transcript.match(/i (?:want|need|would like|am going to have) you to [^.]+(?:\.[^.]+)?/gi) || [];
+  for (const match of wantYouMatches) addPrompt(match, 'OpenAI', 90);
 
-  // Pattern 4: "Your task/job/role is to..."
-  const taskMatches = transcript.match(/your (?:task|job|role|goal) is to [^.]+(?:\.[^.]+)?/gi) || [];
-  for (const match of taskMatches) {
-    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'AI Agent', text: cleanPromptText(match), score: 85 });
-    }
-  }
+  // Pattern 5: "Your task/job/role/goal is to..."
+  const taskMatches = transcript.match(/your (?:task|job|role|goal|objective|purpose) (?:is|will be) to [^.]+(?:\.[^.]+)?/gi) || [];
+  for (const match of taskMatches) addPrompt(match, 'AI Agent', 88);
 
-  // Pattern 5: Multi-sentence instructions with numbered items
-  const numberedMatches = transcript.match(/(?:analyze|extract|process|identify|classify|summarize|generate|create|write)[^.]*(?:one|two|three|1|2|3|first|second|third)[^.]+/gi) || [];
-  for (const match of numberedMatches) {
-    if (match.length >= 35 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 80 });
-    }
-  }
+  // Pattern 6: "Here's what the AI/agent does/will do"
+  const hereIsMatches = transcript.match(/(?:here(?:'s| is) (?:what|how)|this is (?:what|how)) (?:the )?(?:ai|agent|bot|assistant|model|gpt|openai|claude)[^.]+(?:\.[^.]+)?/gi) || [];
+  for (const match of hereIsMatches) addPrompt(match, 'OpenAI', 86);
 
-  // Pattern 6: Direct extraction/analysis instructions
-  const analyzeMatches = transcript.match(/(?:analyze|extract|process|summarize|classify|parse|evaluate) (?:the |this |following |each |all )?(?:text|data|content|input|message|email|document|information|response)[^.]+/gi) || [];
+  // Pattern 7: n8n specific - "in the AI node" / "openai node" / "agent node"
+  const n8nNodeMatches = transcript.match(/(?:in |for |inside )?(?:the |this |our )?(?:ai|openai|gpt|claude|agent|llm|language model) node[^.]+(?:we |i |it |you )?(?:put|write|add|use|have|enter|type)[^.]+/gi) || [];
+  for (const match of n8nNodeMatches) addPrompt(match, 'OpenAI', 85);
+
+  // Pattern 8: Analyze/Extract/Process/Summarize instructions
+  const analyzeMatches = transcript.match(/(?:analyze|extract|process|summarize|classify|categorize|parse|evaluate|review|examine|assess) (?:the |this |each |all |any |every )?(?:text|data|content|input|message|email|document|information|response|transcript|audio|video|file|record)[^.]+/gi) || [];
   for (const match of analyzeMatches) {
-    if (match.length >= 30 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 78 });
-    }
+    if (match.length >= 25) addPrompt(match, 'OpenAI', 82);
   }
 
-  // Pattern 7: Response format instructions
-  const formatMatches = transcript.match(/(?:respond|reply|return|output|answer|give me) (?:in |with |as |using )?(?:json|structured|formatted|bullet|markdown|plain text)[^.]+/gi) || [];
-  for (const match of formatMatches) {
-    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 75 });
-    }
+  // Pattern 9: Generate/Create/Write/Produce instructions
+  const generateMatches = transcript.match(/(?:generate|create|write|produce|compose|draft|make|build) (?:a |an |the |some )?(?:response|reply|answer|summary|report|description|content|text|message|email|output)[^.]+/gi) || [];
+  for (const match of generateMatches) {
+    if (match.length >= 25) addPrompt(match, 'OpenAI', 80);
   }
 
-  // Pattern 8: Sentiment/classification
-  const sentimentMatches = transcript.match(/(?:classify|categorize|determine|detect|identify) (?:the |this |if )?(?:sentiment|emotion|tone|intent|category|type)[^.]+/gi) || [];
-  for (const match of sentimentMatches) {
-    if (match.length >= 25 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'Text Classifier', text: cleanPromptText(match), score: 75 });
-    }
-  }
+  // Pattern 10: Instructions with numbered steps
+  const numberedMatches = transcript.match(/(?:step one|step 1|first|1\)|one\))[^.]+(?:step two|step 2|second|2\)|two\)|then|next)[^.]+/gi) || [];
+  for (const match of numberedMatches) addPrompt(match, 'OpenAI', 78);
 
-  // Pattern 9: "Based on / Given the" context prompts
-  const contextMatches = transcript.match(/(?:based on|given|using|from) (?:the |this )?(?:context|input|data|information|text)[^.]+(?:generate|create|provide|return|extract|identify)[^.]+/gi) || [];
-  for (const match of contextMatches) {
-    if (match.length >= 30 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 72 });
-    }
-  }
+  // Pattern 11: Response format instructions
+  const formatMatches = transcript.match(/(?:respond|reply|return|output|answer|give|provide|format) (?:in |with |as |using |the )?(?:json|structured|formatted|bullet|markdown|xml|csv|list|array|object)[^.]+/gi) || [];
+  for (const match of formatMatches) addPrompt(match, 'OpenAI', 76);
 
-  // Pattern 10: Act as / Behave as role instructions
-  const actAsMatches = transcript.match(/(?:act|behave|function|work|serve) as (?:a |an )?[^.]+/gi) || [];
+  // Pattern 12: "When you receive/get" conditional instructions
+  const whenMatches = transcript.match(/when (?:you |the ai |the agent |it )?(?:receive|get|see|encounter|find|detect)[^.]+(?:then |you should |it will |we )?[^.]+/gi) || [];
+  for (const match of whenMatches) addPrompt(match, 'AI Agent', 75);
+
+  // Pattern 13: Sentiment/Intent/Classification
+  const sentimentMatches = transcript.match(/(?:classify|categorize|determine|detect|identify|find|recognize) (?:the |this |if |whether )?(?:sentiment|emotion|tone|intent|category|type|mood|feeling|urgency)[^.]+/gi) || [];
+  for (const match of sentimentMatches) addPrompt(match, 'Text Classifier', 74);
+
+  // Pattern 14: "Based on / Given the" context prompts
+  const contextMatches = transcript.match(/(?:based on|given|using|from|with) (?:the |this |that )?(?:context|input|data|information|text|content|transcript)[^.]+(?:generate|create|provide|return|extract|identify|determine|produce)[^.]+/gi) || [];
+  for (const match of contextMatches) addPrompt(match, 'OpenAI', 72);
+
+  // Pattern 15: Act as / Behave as role
+  const actAsMatches = transcript.match(/(?:act|behave|function|work|serve|operate) as (?:a |an |the )?[^.]+/gi) || [];
   for (const match of actAsMatches) {
-    if (match.length >= 20 && !found.has(match.toLowerCase().slice(0, 40))) {
-      found.add(match.toLowerCase().slice(0, 40));
-      prompts.push({ nodeType: 'OpenAI', text: cleanPromptText(match), score: 70 });
+    if (match.length >= 15) addPrompt(match, 'OpenAI', 70);
+  }
+
+  // Pattern 16: "Make sure" / "Always" / "Never" constraints
+  const constraintMatches = transcript.match(/(?:make sure|always|never|ensure|be sure to|don't forget to|remember to)[^.]+(?:when|if|before|after|while)?[^.]+/gi) || [];
+  for (const match of constraintMatches) {
+    if (match.length >= 25 && /ai|agent|model|gpt|response|output/i.test(match)) {
+      addPrompt(match, 'OpenAI', 68);
     }
   }
+
+  // Pattern 17: Tool/Function definitions for agents
+  const toolMatches = transcript.match(/(?:tool|function|action|capability) (?:called|named|is|to)[^.]+(?:will|can|should|does)[^.]+/gi) || [];
+  for (const match of toolMatches) addPrompt(match, 'AI Agent', 66);
+
+  // Pattern 18: Workflow description - "this workflow will/does"
+  const workflowMatches = transcript.match(/(?:this |the )?(?:workflow|automation|process|pipeline) (?:will|does|should|is going to)[^.]+(?:then|and then|next|after that)[^.]+/gi) || [];
+  for (const match of workflowMatches) addPrompt(match, 'Workflow', 65);
+
+  // Pattern 19: Variable/field references
+  const varMatches = transcript.match(/(?:use |take |get |grab |pass |send )(?:the |this )?(?:field|variable|value|data|input|output|result) (?:called |named |from )?[^.]+/gi) || [];
+  for (const match of varMatches) addPrompt(match, 'Set', 60);
+
+  // Pattern 20: API/Endpoint instructions
+  const apiMatches = transcript.match(/(?:call|hit|send to|post to|get from) (?:the |this |an? )?(?:api|endpoint|webhook|url|service)[^.]+/gi) || [];
+  for (const match of apiMatches) addPrompt(match, 'HTTP Request', 58);
 
   // Sort by score and return top results
   prompts.sort((a, b) => b.score - a.score);
-  return prompts.slice(0, 10).map(p => ({ nodeType: p.nodeType, text: p.text }));
+  return prompts.slice(0, 15).map(p => ({ nodeType: p.nodeType, text: p.text }));
 }
 
 function cleanPromptText(text: string): string {
