@@ -325,6 +325,316 @@ Deno.serve(async (req) => {
         }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
+      // ========== FULL ADMIN MANAGEMENT ==========
+      
+      // Change user plan (upgrade/downgrade)
+      case 'change_user_plan': {
+        const { targetUserId, planType } = params;
+        if (!targetUserId || !planType) throw new Error('targetUserId and planType required');
+
+        // Get plan details
+        const planRes = await fetch(
+          `${supabaseUrl}/rest/v1/n8n_plans?plan_type=eq.${planType}&select=*`,
+          { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }
+        );
+        const plans = await planRes.json();
+        if (!plans || plans.length === 0) throw new Error('Plan not found');
+        const plan = plans[0];
+
+        // Cancel existing subscription if any
+        await fetch(`${supabaseUrl}/rest/v1/n8n_subscriptions?user_id=eq.${targetUserId}`, {
+          method: 'PATCH',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'canceled', updated_at: new Date().toISOString() })
+        });
+
+        // Create new subscription
+        const newSub = await fetch(`${supabaseUrl}/rest/v1/n8n_subscriptions`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
+          body: JSON.stringify({
+            user_id: targetUserId,
+            plan_id: plan.id,
+            status: 'active',
+            stripe_subscription_id: `admin_assigned_${Date.now()}`,
+            current_period_start: new Date().toISOString(),
+            current_period_end: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+          })
+        });
+
+        // Add plan credits to user balance
+        const balanceRes = await fetch(
+          `${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${targetUserId}&select=balance,lifetime_credits`,
+          { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }
+        );
+        const balances = await balanceRes.json();
+        const currentBalance = balances[0]?.balance || 0;
+        const currentLifetime = balances[0]?.lifetime_credits || 0;
+        const newBalance = currentBalance + plan.credits;
+
+        await fetch(`${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${targetUserId}`, {
+          method: 'PATCH',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ balance: newBalance, lifetime_credits: currentLifetime + plan.credits, updated_at: new Date().toISOString() })
+        });
+
+        // Log transaction
+        await fetch(`${supabaseUrl}/rest/v1/credit_transactions`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: targetUserId,
+            amount: plan.credits,
+            type: 'subscription',
+            description: `Admin (${user.email}): Changed plan to ${planType}`
+          })
+        });
+
+        return new Response(JSON.stringify({
+          data: { success: true, plan: planType, creditsAdded: plan.credits }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Cancel user subscription
+      case 'cancel_subscription': {
+        const { targetUserId } = params;
+        if (!targetUserId) throw new Error('targetUserId required');
+
+        await fetch(`${supabaseUrl}/rest/v1/n8n_subscriptions?user_id=eq.${targetUserId}`, {
+          method: 'PATCH',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'canceled', updated_at: new Date().toISOString() })
+        });
+
+        // Log action
+        await fetch(`${supabaseUrl}/rest/v1/credit_transactions`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: targetUserId,
+            amount: 0,
+            type: 'adjustment',
+            description: `Admin (${user.email}): Canceled subscription`
+          })
+        });
+
+        return new Response(JSON.stringify({
+          data: { success: true, message: 'Subscription canceled' }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Get available plans
+      case 'get_plans': {
+        const plansRes = await fetch(
+          `${supabaseUrl}/rest/v1/n8n_plans?select=*&order=price.asc`,
+          { headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey } }
+        );
+        const plans = await plansRes.json();
+
+        return new Response(JSON.stringify({
+          data: { plans }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Create new user (admin-created accounts)
+      case 'create_user': {
+        const { email, password, displayName, initialCredits = 1 } = params;
+        if (!email || !password) throw new Error('email and password required');
+
+        // Create auth user via Admin API
+        const createUserRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
+          method: 'POST',
+          headers: { 
+            'Authorization': `Bearer ${serviceKey}`, 
+            'apikey': serviceKey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            email,
+            password,
+            email_confirm: true,
+            user_metadata: { display_name: displayName }
+          })
+        });
+
+        if (!createUserRes.ok) {
+          const errData = await createUserRes.json();
+          throw new Error(errData.msg || errData.message || 'Failed to create user');
+        }
+
+        const newUser = await createUserRes.json();
+        const newUserId = newUser.id;
+
+        // Create profile
+        await fetch(`${supabaseUrl}/rest/v1/user_profiles`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: newUserId,
+            email,
+            display_name: displayName || null
+          })
+        });
+
+        // Create credit balance
+        await fetch(`${supabaseUrl}/rest/v1/credit_balances`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: newUserId,
+            balance: initialCredits,
+            lifetime_credits: initialCredits
+          })
+        });
+
+        // Log creation
+        await fetch(`${supabaseUrl}/rest/v1/credit_transactions`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: newUserId,
+            amount: initialCredits,
+            type: 'bonus',
+            description: `Admin (${user.email}): Account created with ${initialCredits} initial credits`
+          })
+        });
+
+        return new Response(JSON.stringify({
+          data: { success: true, userId: newUserId, email }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Delete user
+      case 'delete_user': {
+        const { targetUserId } = params;
+        if (!targetUserId) throw new Error('targetUserId required');
+        if (targetUserId === userId) throw new Error('Cannot delete your own account');
+
+        // Delete from all related tables first
+        await Promise.all([
+          fetch(`${supabaseUrl}/rest/v1/credit_transactions?user_id=eq.${targetUserId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${targetUserId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/n8n_subscriptions?user_id=eq.${targetUserId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/video_analyses?user_id=eq.${targetUserId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/admin_roles?user_id=eq.${targetUserId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          })
+        ]);
+
+        // Delete profile
+        await fetch(`${supabaseUrl}/rest/v1/user_profiles?id=eq.${targetUserId}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+        });
+
+        // Delete auth user
+        await fetch(`${supabaseUrl}/auth/v1/admin/users/${targetUserId}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+        });
+
+        return new Response(JSON.stringify({
+          data: { success: true, message: 'User deleted successfully' }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Get single user details
+      case 'get_user_details': {
+        const { targetUserId } = params;
+        if (!targetUserId) throw new Error('targetUserId required');
+
+        const [profileRes, creditsRes, subsRes, transRes, analysesRes] = await Promise.all([
+          fetch(`${supabaseUrl}/rest/v1/user_profiles?id=eq.${targetUserId}&select=*`, {
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/credit_balances?user_id=eq.${targetUserId}&select=*`, {
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/n8n_subscriptions?user_id=eq.${targetUserId}&select=*,n8n_plans(*)`, {
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/credit_transactions?user_id=eq.${targetUserId}&select=*&order=created_at.desc&limit=20`, {
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          }),
+          fetch(`${supabaseUrl}/rest/v1/video_analyses?user_id=eq.${targetUserId}&select=id,video_title,created_at&order=created_at.desc&limit=10`, {
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey }
+          })
+        ]);
+
+        const [profiles, credits, subscriptions, transactions, analyses] = await Promise.all([
+          profileRes.json(), creditsRes.json(), subsRes.json(), transRes.json(), analysesRes.json()
+        ]);
+
+        return new Response(JSON.stringify({
+          data: {
+            profile: profiles[0] || null,
+            credits: credits[0] || null,
+            subscription: subscriptions.find((s: any) => s.status === 'active') || null,
+            subscriptionHistory: subscriptions,
+            transactions,
+            analyses
+          }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Update user profile
+      case 'update_user': {
+        const { targetUserId, email, displayName } = params;
+        if (!targetUserId) throw new Error('targetUserId required');
+
+        const updates: any = { updated_at: new Date().toISOString() };
+        if (email) updates.email = email;
+        if (displayName !== undefined) updates.display_name = displayName;
+
+        await fetch(`${supabaseUrl}/rest/v1/user_profiles?id=eq.${targetUserId}`, {
+          method: 'PATCH',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify(updates)
+        });
+
+        // Update auth email if changed
+        if (email) {
+          await fetch(`${supabaseUrl}/auth/v1/admin/users/${targetUserId}`, {
+            method: 'PUT',
+            headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+          });
+        }
+
+        return new Response(JSON.stringify({
+          data: { success: true, message: 'User updated' }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // Reset user password
+      case 'reset_user_password': {
+        const { targetUserId, newPassword } = params;
+        if (!targetUserId || !newPassword) throw new Error('targetUserId and newPassword required');
+
+        await fetch(`${supabaseUrl}/auth/v1/admin/users/${targetUserId}`, {
+          method: 'PUT',
+          headers: { 'Authorization': `Bearer ${serviceKey}`, 'apikey': serviceKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: newPassword })
+        });
+
+        return new Response(JSON.stringify({
+          data: { success: true, message: 'Password reset successful' }
+        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
       default:
         throw new Error(`Unknown action: ${action}`);
     }
